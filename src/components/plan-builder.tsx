@@ -1,0 +1,261 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { Currency } from "@prisma/client";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { send } from "@/lib/client-api";
+import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
+import { generateSchedule, ScheduleError } from "@/lib/schedule";
+import { formatDisplayDate } from "@/lib/dates";
+
+type Row = { dueDate: string; amount: string };
+
+export function PlanBuilder({
+  consultantId,
+  consultantName,
+  currency,
+  suggestedDate,
+}: {
+  consultantId: string;
+  consultantName: string;
+  currency: Currency;
+  suggestedDate: string;
+}) {
+  const router = useRouter();
+  const [label, setLabel] = useState("");
+  const [notes, setNotes] = useState("");
+  const [total, setTotal] = useState("");
+  const [months, setMonths] = useState("6");
+  const [firstDate, setFirstDate] = useState(suggestedDate);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const parsedRows = useMemo(() => {
+    return rows.map((row) => {
+      try {
+        return { dueDate: row.dueDate, amountCents: dollarsToCents(row.amount), error: null as string | null };
+      } catch (err) {
+        return {
+          dueDate: row.dueDate,
+          amountCents: null,
+          error: err instanceof Error ? err.message : "Invalid amount",
+        };
+      }
+    });
+  }, [rows]);
+
+  const sum = parsedRows.every((row) => row.amountCents !== null)
+    ? parsedRows.reduce((totalCents, row) => totalCents + (row.amountCents ?? 0), 0)
+    : null;
+
+  let target: number | null = null;
+  let targetError: string | null = null;
+  if (total.trim()) {
+    try {
+      target = dollarsToCents(total);
+    } catch (err) {
+      targetError = err instanceof Error ? err.message : "Invalid total";
+    }
+  }
+  const mismatch = sum !== null && target !== null && sum !== target;
+
+  function generate() {
+    try {
+      const cents = dollarsToCents(total);
+      const count = Number(months);
+      if (!Number.isInteger(count)) throw new ScheduleError("Number of months must be a whole number");
+      const schedule = generateSchedule(cents, count, firstDate);
+      setRows(schedule.map((row) => ({ dueDate: row.dueDate, amount: centsToInput(row.amountCents) })));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not build the schedule");
+    }
+  }
+
+  function fixLast() {
+    if (target === null || !rows.length) return;
+    const others = parsedRows.slice(0, -1);
+    if (others.some((row) => row.amountCents === null)) {
+      setError("Fix the amounts above the last row first.");
+      return;
+    }
+    const used = others.reduce((totalCents, row) => totalCents + (row.amountCents ?? 0), 0);
+    const last = target - used;
+    if (last < 1) {
+      setError("The earlier instalments already add up to more than the plan total.");
+      return;
+    }
+    setRows(rows.map((row, index) => (index === rows.length - 1 ? { ...row, amount: centsToInput(last) } : row)));
+    setError(null);
+  }
+
+  async function save() {
+    setError(null);
+    if (!label.trim()) {
+      setError("Name the placement, for example the client and role.");
+      return;
+    }
+    if (!rows.length) {
+      setError("Generate a schedule before saving.");
+      return;
+    }
+    if (parsedRows.some((row) => row.amountCents === null)) {
+      setError("Every row needs a valid amount.");
+      return;
+    }
+    if (mismatch) {
+      setError("The schedule does not add up to the plan total. Put the remainder on the last instalment, or edit the rows.");
+      return;
+    }
+    setPending(true);
+    try {
+      await send(`/api/consultants/${consultantId}/plans`, "POST", {
+        label,
+        notes,
+        instalments: parsedRows.map((row) => ({ dueDate: row.dueDate, amountCents: row.amountCents })),
+      });
+      toast.success("Payment plan saved");
+      router.push(`/consultants/${consultantId}`);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the plan");
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+      <section className="h-fit rounded-2xl bg-card p-5 ring-1 ring-foreground/10">
+        <p className="text-xs font-semibold tracking-[0.14em] text-primary uppercase">Plan for {consultantName}</p>
+        <div className="mt-4 grid gap-3">
+          <div className="grid gap-1.5">
+            <Label htmlFor="label">Placement</Label>
+            <Input
+              id="label"
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder="Northwind Logistics — analyst"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="total">Total to repay ({currency})</Label>
+            <Input id="total" inputMode="decimal" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="18000.00" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="months">Months</Label>
+              <Input id="months" inputMode="numeric" value={months} onChange={(event) => setMonths(event.target.value)} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="first">First payment</Label>
+              <Input id="first" type="date" value={firstDate} onChange={(event) => setFirstDate(event.target.value)} />
+            </div>
+          </div>
+          <Button type="button" variant="secondary" className="h-10" onClick={generate}>
+            Generate even schedule
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Amounts are split evenly in cents. Any remainder lands on the last instalment. You can edit every row before saving.
+          </p>
+          <div className="grid gap-1.5">
+            <Label htmlFor="plan-notes">Notes</Label>
+            <Textarea id="plan-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-2xl bg-card ring-1 ring-foreground/10">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
+          <div>
+            <h2 className="font-display text-2xl">Schedule</h2>
+            <p className="text-sm text-muted-foreground">
+              {rows.length ? `${rows.length} instalments` : "Generate a schedule to edit the dates and amounts."}
+            </p>
+          </div>
+          {sum !== null ? (
+            <div className="text-right text-sm">
+              <p>
+                Schedule total{" "}
+                <strong className="tabular">{formatMoney(sum, currency)}</strong>
+              </p>
+              {target !== null ? (
+                <p className={mismatch ? "text-rose-700" : "text-emerald-800"}>
+                  Plan total {formatMoney(target, currency)}
+                  {mismatch ? ` · off by ${formatMoney(Math.abs(target - sum), currency)}` : " · matches"}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {rows.length === 0 ? (
+          <p className="px-5 py-10 text-sm text-muted-foreground">
+            Enter the total, the number of months, and the first due date, then generate the schedule.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
+                <tr>
+                  <th className="px-5 py-2 font-medium">#</th>
+                  <th className="px-3 py-2 font-medium">Due date</th>
+                  <th className="px-3 py-2 font-medium">Amount ({currency})</th>
+                  <th className="px-5 py-2 font-medium">Preview</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, index) => (
+                  <tr key={`${row.dueDate}-${index}`} className="border-t border-border">
+                    <td className="px-5 py-2 tabular">{index + 1}</td>
+                    <td className="px-3 py-2">
+                      <Input
+                        type="date"
+                        value={row.dueDate}
+                        aria-label={`Due date for instalment ${index + 1}`}
+                        onChange={(event) =>
+                          setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, dueDate: event.target.value } : item)))
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <Input
+                        inputMode="decimal"
+                        value={row.amount}
+                        aria-label={`Amount for instalment ${index + 1}`}
+                        onChange={(event) =>
+                          setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, amount: event.target.value } : item)))
+                        }
+                      />
+                    </td>
+                    <td className="px-5 py-2 text-muted-foreground">
+                      {parsedRows[index]?.amountCents !== null && row.dueDate
+                        ? formatDisplayDate(row.dueDate)
+                        : parsedRows[index]?.error}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-4">
+          {mismatch ? (
+            <Button type="button" variant="outline" onClick={fixLast}>
+              Put remainder on last instalment
+            </Button>
+          ) : null}
+          <Button type="button" className="h-10" disabled={pending || !rows.length} onClick={save}>
+            {pending ? "Saving…" : "Save payment plan"}
+          </Button>
+          {targetError ? <p className="text-sm text-rose-700">{targetError}</p> : null}
+          {error ? <p className="text-sm text-rose-700">{error}</p> : null}
+        </div>
+      </section>
+    </div>
+  );
+}
