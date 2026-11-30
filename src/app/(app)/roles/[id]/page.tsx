@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Lock, ShieldCheck, Users } from "lucide-react";
+import { Lock, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { DataTableShell } from "@/components/data-table-shell";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { DeleteRoleButton } from "@/components/roles/delete-role-button";
@@ -18,7 +19,8 @@ import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { getSession, requirePagePermission, type SessionUser } from "@/lib/session";
 import { getRole, type RoleView } from "@/lib/services/roles";
-import { listUsers } from "@/lib/services/users";
+import { listUsers, type UserView } from "@/lib/services/users";
+import { cn } from "cn";
 
 async function loadRole(actor: SessionUser, id: string): Promise<RoleView> {
   try {
@@ -51,26 +53,21 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
       <PageHeader
         eyebrow={<Breadcrumbs items={[{ label: "Roles", href: "/roles" }, { label: role.name }]} />}
         title={
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {role.name}
-            <span className="flex gap-1.5">
-              {role.isSuperAdmin ? (
-                <Badge variant="primary">
-                  <ShieldCheck aria-hidden />
-                  Full access
-                </Badge>
-              ) : null}
-              {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}
-            </span>
-          </span>
-        }
-        description={
           <>
-            {role.userCount} {role.userCount === 1 ? "user holds" : "users hold"} this role · Last changed{" "}
+            {role.name}
+            {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}
+            {role.isSuperAdmin ? <Badge variant="primary">Full access</Badge> : null}
+          </>
+        }
+        meta={
+          <span>
+            {role.userCount} {role.userCount === 1 ? "user holds" : "users hold"} this role
+            <span className="px-1.5 text-subtle-foreground">·</span>
+            Last changed{" "}
             <time dateTime={role.updatedAt} title={formatDateTime(role.updatedAt)}>
               {formatRelative(role.updatedAt)}
             </time>
-          </>
+          </span>
         }
         actions={
           showDelete ? (
@@ -114,68 +111,125 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
         editable={role.canEdit}
       />
 
-      <section className="mt-8" aria-label="Users with this role">
-        <DataTableShell
-          title="Users with this role"
-          description={
-            role.userCount
-              ? "Changes to this role apply to these people the next time they load a page."
-              : "Nobody holds this role yet."
-          }
-          actions={
-            canViewUsers && role.userCount ? (
-              <Link href={`/users?roleId=${role.id}`} className="text-sm font-medium text-primary hover:underline">
-                Open in Users
-              </Link>
-            ) : null
-          }
-        >
-          {!canViewUsers ? (
-            <EmptyState
-              bare
-              icon={Users}
-              title={`${role.userCount} ${role.userCount === 1 ? "user" : "users"}`}
-              description="You need permission to view users to see who they are."
-              className="py-8"
-            />
-          ) : users.length === 0 ? (
-            <EmptyState
-              bare
-              icon={Users}
-              title="No users"
-              description={
-                can(actor, "user:manage") ? (
-                  <>
-                    Assign this role from the <Link href="/users" className="font-medium text-primary hover:underline">Users</Link> page.
-                  </>
-                ) : undefined
-              }
-              className="py-8"
-            />
-          ) : (
-            <ul className="divide-y divide-border">
+      <DataTableShell
+        className="mt-8"
+        title={
+          <>
+            Users with this role
+            <Badge variant="secondary" className="tabular">
+              {role.userCount}
+            </Badge>
+          </>
+        }
+        description={
+          role.userCount
+            ? "Changes to this role apply to these people the next time they load a page."
+            : "Nobody holds this role yet."
+        }
+        actions={
+          canViewUsers && role.userCount ? (
+            <Link href={`/users?roleId=${role.id}`} className="text-[13px] font-medium text-primary hover:underline">
+              Open in Users
+            </Link>
+          ) : null
+        }
+      >
+        {!canViewUsers ? (
+          <EmptyState
+            bare
+            title={`${role.userCount} ${role.userCount === 1 ? "user" : "users"}`}
+            description="You need permission to view users to see who they are."
+            className="py-8"
+          />
+        ) : users.length === 0 ? (
+          <EmptyState
+            bare
+            title="No users"
+            description={
+              can(actor, "user:manage") ? (
+                <>
+                  Assign this role from the <Link href="/users" className="font-medium text-primary hover:underline">Users</Link> page.
+                </>
+              ) : undefined
+            }
+            className="py-8"
+          />
+        ) : (
+          <>
+            <ul className="divide-y divide-border md:hidden">
               {users.map((user) => (
-                <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
-                  <Avatar size="sm" className={user.active ? undefined : "bg-muted text-muted-foreground"}>
+                <li key={user.id} className="flex items-start gap-3 px-4 py-2.5">
+                  <Avatar size="sm" className={cn("mt-0.5", !user.active && "bg-muted text-subtle-foreground")}>
                     <AvatarFallback>{initialsFor(user.name)}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 flex-1">
-                    <Link href={`/users/${user.id}`} className="text-sm font-medium text-foreground hover:underline">
-                      {user.name}
-                    </Link>
-                    {user.isSelf ? <span className="ml-1.5 text-xs text-muted-foreground">(you)</span> : null}
+                    <RoleUserName user={user} />
                     <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:pl-9">
-                    {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
-                    <UserStatusBadge active={user.active} />
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <UserStatusBadge active={user.active} />
+                      {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
+                    </div>
                   </div>
                 </li>
               ))}
             </ul>
-          )}
-        </DataTableShell>
-      </section>
+            <Table className="min-w-[760px] max-md:hidden">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead className="w-60">Status</TableHead>
+                  <TableHead className="w-36">Last sign-in</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        <Avatar size="sm" className={user.active ? undefined : "bg-muted text-subtle-foreground"}>
+                          <AvatarFallback>{initialsFor(user.name)}</AvatarFallback>
+                        </Avatar>
+                        <RoleUserName user={user} />
+                      </div>
+                    </TableCell>
+                    <TableCell className="max-w-72 truncate text-muted-foreground">{user.email}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <UserStatusBadge active={user.active} />
+                        {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {user.lastLoginAt ? (
+                        <time dateTime={user.lastLoginAt} title={formatDateTime(user.lastLoginAt)}>
+                          {formatRelative(user.lastLoginAt)}
+                        </time>
+                      ) : (
+                        <span className="text-subtle-foreground">Never</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </DataTableShell>
     </div>
+  );
+}
+
+function RoleUserName({ user }: { user: UserView }) {
+  return (
+    <p className="flex min-w-0 items-center gap-1.5">
+      <Link
+        href={`/users/${user.id}`}
+        className={cn("truncate font-medium hover:underline", user.active ? "text-foreground" : "text-muted-foreground")}
+      >
+        {user.name}
+      </Link>
+      {user.isSelf ? <span className="shrink-0 text-xs text-muted-foreground">(you)</span> : null}
+    </p>
   );
 }

@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useState } from "react";
 import Link from "next/link";
-import { Eye, KeyRound, MoreHorizontal, Pencil, Power, PowerOff, UserPlus } from "lucide-react";
+import { MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -84,36 +84,23 @@ export function UserRowActions({ user, showView = true }: { user: DialogUser; sh
       >
         <MoreHorizontal />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-48">
+      <DropdownMenuContent align="end" className="w-auto min-w-40">
         {showView ? (
-          <DropdownMenuLinkItem render={<Link href={`/users/${user.id}`} />}>
-            <Eye />
-            View details
-          </DropdownMenuLinkItem>
+          <DropdownMenuLinkItem render={<Link href={`/users/${user.id}`} />}>View details</DropdownMenuLinkItem>
         ) : null}
         {manage ? (
-          <DropdownMenuItem onClick={() => open("edit", user)}>
-            <Pencil />
-            Edit{user.isSelf ? " your details" : ""}
-          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => open("edit", user)}>Edit{user.isSelf ? " your details" : ""}</DropdownMenuItem>
         ) : null}
         {others ? (
           <>
-            <DropdownMenuItem onClick={() => open("reset", user)}>
-              <KeyRound />
-              Reset password
-            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => open("reset", user)}>Reset password</DropdownMenuItem>
             <DropdownMenuSeparator />
             {user.active ? (
               <DropdownMenuItem variant="destructive" onClick={() => open("active", user)}>
-                <PowerOff />
                 Deactivate
               </DropdownMenuItem>
             ) : (
-              <DropdownMenuItem onClick={() => open("active", user)}>
-                <Power />
-                Reactivate
-              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => open("active", user)}>Reactivate</DropdownMenuItem>
             )}
           </>
         ) : null}
@@ -130,23 +117,19 @@ export function UserActionBar({ user }: { user: DialogUser }) {
   return (
     <>
       <Button variant="outline" onClick={() => open("edit", user)}>
-        <Pencil aria-hidden />
         Edit
       </Button>
       {others ? (
         <>
           <Button variant="outline" onClick={() => open("reset", user)}>
-            <KeyRound aria-hidden />
             Reset password
           </Button>
           {user.active ? (
             <Button variant="destructive-outline" onClick={() => open("active", user)}>
-              <PowerOff aria-hidden />
               Deactivate
             </Button>
           ) : (
             <Button variant="outline" onClick={() => open("active", user)}>
-              <Power aria-hidden />
               Reactivate
             </Button>
           )}
@@ -161,7 +144,7 @@ export function AddUserButton({ assignableRoles }: { assignableRoles: readonly A
   return (
     <>
       <Button onClick={() => setOpen(true)}>
-        <UserPlus aria-hidden />
+        <Plus aria-hidden />
         Add user
       </Button>
       <AddUserDialog open={open} onOpenChange={setOpen} assignableRoles={assignableRoles} />

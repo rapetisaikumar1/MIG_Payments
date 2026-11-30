@@ -103,11 +103,11 @@ export function RoleForm({ role, grantable, editable }: Props) {
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <section className="rounded-lg border border-border bg-card p-4 shadow-xs" aria-labelledby={`${uid}-details`}>
-        <h2 id={`${uid}-details`} className="mb-4 text-[15px] font-semibold tracking-[-0.01em]">
+      <section className="grid max-w-3xl gap-4" aria-labelledby={`${uid}-details`}>
+        <h2 id={`${uid}-details`} className="text-sm leading-6 font-semibold text-foreground">
           Details
         </h2>
-        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
           <FormField label="Name" htmlFor={`${uid}-name`} hint={editable ? "Shown in the user list and role picker." : undefined}>
             <Input
               id={`${uid}-name`}
@@ -137,71 +137,67 @@ export function RoleForm({ role, grantable, editable }: Props) {
         </div>
       </section>
 
-      <SectionHeader
-        className="mt-8"
-        title="Permissions"
-        description={
-          editable && !permissionsLocked
-            ? "Choose what people with this role can see and do. Some permissions turn on others they depend on."
-            : "What people with this role can see and do."
-        }
-        actions={
-          <span className="tabular text-[13px] text-muted-foreground">
-            <span className="font-medium text-foreground">{count}</span> of {ALL_ACTIONS.length} permissions
-          </span>
-        }
-      />
-      <PermissionMatrix
-        value={permissions}
-        onChange={editable && !permissionsLocked ? setPermissions : undefined}
-        grantable={grantable}
-        readOnly={!editable}
-        allLocked={permissionsLocked}
-      />
+      <section className="mt-8 border-t border-border pt-6" aria-label="Permissions">
+        <SectionHeader
+          title="Permissions"
+          description={
+            editable && !permissionsLocked
+              ? "Some permissions turn on others they depend on."
+              : undefined
+          }
+          actions={
+            <span className="tabular text-[13px] text-muted-foreground">
+              <span className="font-medium text-foreground">{count}</span> of {ALL_ACTIONS.length} permissions
+            </span>
+          }
+        />
+        <PermissionMatrix
+          value={permissions}
+          onChange={editable && !permissionsLocked ? setPermissions : undefined}
+          grantable={grantable}
+          readOnly={!editable}
+          allLocked={permissionsLocked}
+        />
+      </section>
 
       {editable ? (
         <div
           className={cn(
-            "z-20 mt-6",
+            "z-20 mt-6 flex flex-col gap-3 border-t border-border py-3 sm:flex-row sm:items-center sm:justify-between",
             creating || dirty || error
-              ? "sticky bottom-0 -mx-4 border-t border-border bg-card/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-card/85 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
-              : "rounded-lg border border-border bg-card px-4 py-3 shadow-xs",
+              ? "sticky bottom-0 -mx-4 bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/85 sm:-mx-6 sm:px-6"
+              : null,
           )}
         >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 text-[13px]" aria-live="polite">
-              {error ? (
-                <FormError message={error} />
-              ) : creating ? (
-                <span className="text-muted-foreground">
-                  {permissions.length
-                    ? `${permissions.length} ${permissions.length === 1 ? "permission" : "permissions"} selected`
-                    : "No permissions selected yet"}
-                </span>
-              ) : dirty ? (
-                <span className="inline-flex items-center gap-2 font-medium text-warning">
-                  <span aria-hidden className="size-1.5 rounded-full bg-warning" />
-                  Unsaved changes
-                </span>
-              ) : (
-                <span className="text-muted-foreground">All changes saved</span>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={discard}
-                disabled={pending || (!creating && !dirty)}
-                className="flex-1 sm:flex-none"
-              >
-                {creating ? "Cancel" : "Discard"}
-              </Button>
-              <Button type="submit" disabled={pending || (!creating && !dirty)} aria-busy={pending} className="flex-1 sm:flex-none">
-                {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
-                {pending ? "Saving…" : creating ? "Create role" : "Save changes"}
-              </Button>
-            </div>
+          <div className="min-w-0 text-[13px]" aria-live="polite">
+            {error ? (
+              <FormError message={error} />
+            ) : creating ? (
+              <span className="text-muted-foreground">
+                {permissions.length
+                  ? `${permissions.length} ${permissions.length === 1 ? "permission" : "permissions"} selected`
+                  : "No permissions selected yet"}
+              </span>
+            ) : dirty ? (
+              <span className="font-medium text-warning">Unsaved changes</span>
+            ) : (
+              <span className="text-muted-foreground">All changes saved</span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={discard}
+              disabled={pending || (!creating && !dirty)}
+              className="flex-1 sm:flex-none"
+            >
+              {creating ? "Cancel" : "Discard"}
+            </Button>
+            <Button type="submit" disabled={pending || (!creating && !dirty)} aria-busy={pending} className="flex-1 sm:flex-none">
+              {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              {pending ? "Saving…" : creating ? "Create role" : "Save changes"}
+            </Button>
           </div>
         </div>
       ) : null}

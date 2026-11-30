@@ -1,18 +1,11 @@
+import { Children } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
 
 export type StatTone = "default" | "success" | "warning" | "danger" | "info" | "violet";
 
-const iconTone: Record<StatTone, string> = {
-  default: "bg-muted text-muted-foreground",
-  success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
-  info: "bg-info-soft text-info",
-  violet: "bg-violet-soft text-violet",
-};
-
+// Only states that need attention colour the number. Everything else stays ink.
 const valueTone: Record<StatTone, string> = {
   default: "text-foreground",
   success: "text-foreground",
@@ -23,17 +16,22 @@ const valueTone: Record<StatTone, string> = {
 };
 
 /**
- * KPI tile. `value` can be a string or a node (e.g. <Money/>).
- * `tone` tints the icon chip; "danger"/"warning" also colour the value.
- * `trend` renders a small up/down delta next to the hint; `good` decides its colour.
- * `href` makes the whole card a link.
+ * One cell of a summary strip. Always render inside <StatGrid>.
+ *   label  12px muted
+ *   value  20px semibold tabular (string or node, e.g. <Money/>)
+ *   hint   12px muted meta line
+ * `tone`: "danger"/"warning" colour the value (use only when the number is non-zero);
+ *   other tones are accepted for compatibility and render neutral.
+ * `icon`: accepted for compatibility; not rendered (no decorative icon chips).
+ * `trend`: small delta before the hint; `good` decides green/red.
+ * `href`: the whole cell becomes a link (subtle hover fill).
  */
 export function StatCard({
   label,
   value,
   hint,
   tone = "default",
-  icon: Icon,
+  icon: _icon,
   trend,
   href,
   className,
@@ -47,28 +45,29 @@ export function StatCard({
   href?: string;
   className?: string;
 }) {
+  void _icon;
   const TrendIcon = trend?.direction === "up" ? ArrowUpRight : trend?.direction === "down" ? ArrowDownRight : ArrowRight;
   const body = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
-        {Icon ? (
-          <span className={cn("-mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md", iconTone[tone])}>
-            <Icon className="size-4" />
-          </span>
-        ) : null}
-      </div>
-      <p className={cn("mt-1.5 tabular text-2xl leading-tight font-semibold tracking-[-0.02em]", valueTone[tone])}>{value}</p>
+      <p className="truncate text-xs leading-4 font-medium text-muted-foreground">{label}</p>
+      <p
+        className={cn(
+          "mt-1 tabular text-xl leading-7 font-semibold tracking-[-0.01em] group-data-[size=sm]/stat-grid:mt-0.5 group-data-[size=sm]/stat-grid:text-[15px] group-data-[size=sm]/stat-grid:leading-6",
+          valueTone[tone],
+        )}
+      >
+        {value}
+      </p>
       {hint || trend ? (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4 text-muted-foreground">
           {trend ? (
             <span
               className={cn(
-                "inline-flex items-center gap-0.5 font-medium",
+                "inline-flex items-center gap-0.5 font-medium tabular",
                 trend.good === undefined ? "text-muted-foreground" : trend.good ? "text-success" : "text-danger",
               )}
             >
-              <TrendIcon className="size-3.5" />
+              <TrendIcon className="size-3.5" aria-hidden />
               {trend.value}
             </span>
           ) : null}
@@ -77,21 +76,66 @@ export function StatCard({
       ) : null}
     </>
   );
-  const classes = cn("block rounded-lg border border-border bg-card p-4 shadow-xs", className);
+  // Cells draw their own top/left hairline; StatGrid shifts the grid by -1px and clips,
+  // so lines only appear *between* cells, however the row wraps.
+  const classes = cn("block min-w-0 border-t border-l border-border px-4 py-3 group-data-[size=sm]/stat-grid:py-2.5", className);
   if (href) {
     return (
       <Link
         href={href}
-        className={cn(classes, "transition-colors outline-none hover:border-input hover:bg-muted/30 focus-visible:ring-3 focus-visible:ring-ring/25")}
+        data-slot="stat-card"
+        className={cn(
+          classes,
+          "transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset",
+        )}
       >
         {body}
       </Link>
     );
   }
-  return <article className={classes}>{body}</article>;
+  return (
+    <div data-slot="stat-card" className={classes}>
+      {body}
+    </div>
+  );
 }
 
-/** Responsive grid for a row of StatCards (1 → 2 → 4 columns). */
-export function StatGrid({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("grid gap-3 sm:grid-cols-2 xl:grid-cols-4", className)}>{children}</div>;
+const smCols: Record<number, string> = {
+  1: "sm:grid-cols-1",
+  2: "sm:grid-cols-2",
+  3: "sm:grid-cols-3",
+  4: "sm:grid-cols-4",
+  5: "sm:grid-cols-3 lg:grid-cols-5",
+  6: "sm:grid-cols-3 xl:grid-cols-6",
+};
+
+/**
+ * Summary strip: one bordered container divided into equal cells by hairlines.
+ * Columns follow the number of children (2 per row on phones, all in one row from
+ * `sm`, wrapping for 5–6). Pass `columns` to override. Legacy `grid-cols-*` classes in
+ * `className` are dropped; everything else (margins, border overrides) goes to the container.
+ * `size="sm"`: 15px values and tighter cells, for a strip nested inside another container
+ * (e.g. plan totals inside a plan block on the consultant page).
+ */
+export function StatGrid({
+  className,
+  columns,
+  size = "default",
+  children,
+}: {
+  className?: string;
+  columns?: 1 | 2 | 3 | 4 | 5 | 6;
+  size?: "default" | "sm";
+  children: React.ReactNode;
+}) {
+  const count = columns ?? Math.min(Math.max(Children.toArray(children).filter(Boolean).length, 1), 6);
+  const tokens = (className ?? "").split(/\s+/).filter(Boolean);
+  // Old call sites passed `sm:grid-cols-3 xl:grid-cols-3` / `grid-cols-2` to size the old card grid.
+  // Column count is now derived from the children, so those hints are dropped; other classes stay.
+  const outer = tokens.filter((token) => !/(^|:)grid-cols-/.test(token)).join(" ");
+  return (
+    <div data-slot="stat-grid" data-size={size} className={cn("group/stat-grid overflow-hidden rounded-lg border border-border bg-card", outer)}>
+      <div className={cn("-mt-px -ml-px grid", count === 1 ? "grid-cols-1" : "grid-cols-2", smCols[count])}>{children}</div>
+    </div>
+  );
 }

@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { PlanBuilder } from "@/components/plan-builder";
@@ -27,8 +28,12 @@ export default async function NewPlanPage({ params }: { params: Promise<{ id: st
             ]}
           />
         }
-        title="New payment plan"
-        description={`Build an even monthly schedule in ${consultant.currency}, then adjust any row. The remainder of a split goes on the last instalment.`}
+        title={
+          <>
+            New payment plan
+            <Badge variant="outline">{consultant.currency}</Badge>
+          </>
+        }
       />
       <PlanBuilder
         consultantId={consultant.id}

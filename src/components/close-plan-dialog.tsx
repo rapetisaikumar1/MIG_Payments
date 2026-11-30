@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ClosureReason, Currency } from "@prisma/client";
 import { toast } from "sonner";
-import { Ban, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -64,7 +63,6 @@ export function ClosePlanDialog({
   return (
     <>
       <Button variant="destructive-outline" size="sm" onClick={() => setOpen(true)}>
-        <Ban />
         Close plan
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -106,22 +104,22 @@ export function ClosePlanDialog({
             <FormField label="Notes" htmlFor={`notes-${planId}`} hint="At least 3 characters. Explain what was agreed.">
               <Textarea id={`notes-${planId}`} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
             </FormField>
-            <div className="rounded-lg border border-border bg-muted/50">
-              <dl className="grid gap-1.5 px-4 py-3 text-sm">
-                <div className="flex items-center justify-between gap-4">
+            <div className="overflow-hidden rounded-md border border-border">
+              <dl className="divide-y divide-border text-[13px] leading-5">
+                <div className="flex items-center justify-between gap-4 px-3 py-2">
                   <dt className="text-muted-foreground">Total</dt>
                   <dd><Money cents={totalCents} currency={currency} /></dd>
                 </div>
-                <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center justify-between gap-4 px-3 py-2">
                   <dt className="text-muted-foreground">Confirmed paid</dt>
                   <dd><Money cents={confirmedCents} currency={currency} className="text-success" /></dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-border pt-1.5 font-semibold">
+                <div className="flex items-center justify-between gap-4 px-3 py-2 font-semibold">
                   <dt>Written off</dt>
                   <dd><Money cents={writtenOffCents} currency={currency} className="text-danger" /></dd>
                 </div>
               </dl>
-              <p className="border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
+              <p className="border-t border-border bg-muted/50 px-3 py-2 text-xs leading-5 text-muted-foreground">
                 Unpaid and partial instalments become Waived/Closed. They leave the overdue report, this month’s list, and the verification queue.
               </p>
             </div>
@@ -165,7 +163,6 @@ export function ReopenPlanDialog({ planId, label }: { planId: string; label: str
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <RotateCcw />
         Reopen plan
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

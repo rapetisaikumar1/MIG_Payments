@@ -73,84 +73,89 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 2px);
-  --radius-2xl: calc(var(--radius) + 4px);
-  --radius-3xl: calc(var(--radius) + 6px);
-  --radius-4xl: calc(var(--radius) + 8px);
+  /* Radius: 4px badges/checkboxes, 6px controls, 8px containers/popovers/dialogs.
+     Everything above 8px is capped at 8px so stray rounded-xl/2xl can't creep in. */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+  --radius-4xl: 8px;
 
-  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.04);
-  --shadow-sm: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 1px 3px 0 rgb(15 23 42 / 0.04);
-  --shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05);
-  --shadow-lg: 0 12px 32px -6px rgb(15 23 42 / 0.14), 0 4px 8px -4px rgb(15 23 42 / 0.06);
+  /* Shadows: surfaces are flat (borders, not shadows). shadow-xs is intentionally
+     empty so legacy `shadow-xs` on cards renders flat. Only overlays get depth. */
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 1px 2px 0 rgb(16 24 40 / 0.06);
+  --shadow-md: 0 4px 12px -2px rgb(16 24 40 / 0.10), 0 1px 3px 0 rgb(16 24 40 / 0.06);
+  --shadow-lg: 0 16px 32px -8px rgb(16 24 40 / 0.16), 0 2px 6px -1px rgb(16 24 40 / 0.06);
 }
 
 :root {
-  --radius: 0.5rem; /* 8px: cards, popovers. Controls use radius-md (6px). */
+  --radius: 0.5rem; /* 8px containers; controls use rounded-md (6px), badges rounded-sm (4px). */
 
-  /* Surfaces & text (cool slate) */
-  --background: #f6f7f9;
-  --foreground: #0f172a;
+  /* Surfaces & text (neutral, faintly cool) */
+  --background: #fbfbfc; /* page canvas */
+  --foreground: #18191c; /* ink */
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #18191c;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --muted: #f1f4f8;
-  --muted-foreground: #5b6779;
-  --subtle-foreground: #8a94a6;
-  --secondary: #f1f4f8;
-  --secondary-foreground: #1e293b;
-  --accent: #f1f4f8;
-  --accent-foreground: #0f172a;
-  --border: #e3e8ef;
-  --input: #d5dce6;
+  --popover-foreground: #18191c;
+  --muted: #f5f6f7; /* table header, wells, hover */
+  --muted-foreground: #5d6573; /* meta text: 5.9:1 on white */
+  --subtle-foreground: #868e9c; /* placeholders, icons, separators only (3.3:1) */
+  --secondary: #f1f2f4;
+  --secondary-foreground: #18191c;
+  --accent: #f1f2f4; /* menu item highlight */
+  --accent-foreground: #18191c;
+  --border: #e5e7eb; /* hairlines */
+  --input: #d9dce1; /* control borders */
 
-  /* Brand */
-  --primary: #3f4fd8;
+  /* Brand: one muted indigo for primary actions, links, focus, selection */
+  --primary: #4a54c9;
   --primary-foreground: #ffffff;
-  --primary-soft: #eef0fd;
-  --ring: #3f4fd8;
+  --primary-soft: #eef0fb;
+  --ring: #4a54c9;
 
-  /* Semantic */
-  --success: #047857;
+  /* Semantic: text colour (X) is AA on its soft fill (X-soft) and on white */
+  --success: #17703f;
   --success-foreground: #ffffff;
-  --success-soft: #ecfdf5;
-  --warning: #b45309;
+  --success-soft: #e5f4ea;
+  --warning: #8f4a06;
   --warning-foreground: #ffffff;
-  --warning-soft: #fffbeb;
-  --danger: #c81e3c;
+  --warning-soft: #fcf0d9;
+  --danger: #b42330;
   --danger-foreground: #ffffff;
-  --danger-soft: #fff1f3;
+  --danger-soft: #fcebec;
   --destructive: var(--danger);
   --destructive-foreground: var(--danger-foreground);
-  --info: #1d64d8;
+  --info: #1e5eb8;
   --info-foreground: #ffffff;
-  --info-soft: #eff5ff;
-  --violet: #6d3fd6;
+  --info-soft: #e7effc;
+  --violet: #6a3dc0;
   --violet-foreground: #ffffff;
-  --violet-soft: #f5f1ff;
-  --neutral: #475569;
+  --violet-soft: #efe9fc;
+  --neutral: #4b5363;
   --neutral-foreground: #ffffff;
-  --neutral-soft: #f1f4f8;
+  --neutral-soft: #eef0f2;
 
   /* Charts: primary first, then distinguishable calm hues */
-  --chart-1: #3f4fd8;
-  --chart-2: #0f9f8a;
-  --chart-3: #d08a12;
-  --chart-4: #8b5cf6;
-  --chart-5: #94a3b8;
+  --chart-1: #4a54c9;
+  --chart-2: #1f8a78;
+  --chart-3: #c08417;
+  --chart-4: #8a63d2;
+  --chart-5: #9aa1ad;
 
-  /* Sidebar (light) */
-  --sidebar: #ffffff;
-  --sidebar-foreground: #334155;
-  --sidebar-primary: #3f4fd8;
+  /* Sidebar: quiet gray rail, active item = slightly darker gray + ink */
+  --sidebar: #f6f6f7;
+  --sidebar-foreground: #3d434f;
+  --sidebar-primary: #4a54c9;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1f4f8;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-border: #e3e8ef;
-  --sidebar-ring: #3f4fd8;
+  --sidebar-accent: #e9eaed;
+  --sidebar-accent-foreground: #18191c;
+  --sidebar-border: #e5e7eb;
+  --sidebar-ring: #4a54c9;
 }
 
 @layer base {
@@ -163,6 +168,9 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* 14px/20px base. Dense table cells and meta use 13px / 12px. */
+    font-size: 0.875rem;
+    line-height: 1.25rem;
     font-feature-settings: "cv11", "ss03";
     text-rendering: optimizeLegibility;
   }
@@ -171,10 +179,20 @@
   h3,
   h4 {
     font-family: var(--font-heading);
-    letter-spacing: -0.011em;
+    letter-spacing: -0.006em;
   }
   ::selection {
     background: color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -182,7 +200,7 @@
 @utility font-display {
   font-family: var(--font-heading);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
 }
 
 /* Tabular figures for money and counts. */
@@ -191,13 +209,37 @@
   font-feature-settings: "tnum", "cv11", "ss03";
 }
 
+/* Filter toolbar (src/components/data-table-shell.tsx `toolbarClasses`).
+   Desktop: one wrapping row of 32px controls. Phones: a 2-up grid built with flex, so
+   every control is half width, a control left alone on its row grows to full width, and
+   `data-toolbar="full"` children (search, date range) always take the whole row. */
+@layer components {
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  @media (width < 40rem) {
+    .toolbar > * {
+      flex: 1 1 calc(50% - 0.25rem);
+      min-width: 0;
+    }
+    .toolbar > [data-toolbar="full"] {
+      flex-basis: 100%;
+    }
+    .toolbar > [data-slot="native-select-wrapper"] > select {
+      width: 100%;
+    }
+  }
+}
+
 /* Top navigation progress bar (src/components/navigation-progress.tsx). */
 .nav-progress-bar {
   height: 100%;
   width: 100%;
   transform-origin: left center;
   background: var(--primary);
-  box-shadow: 0 0 6px color-mix(in oklab, var(--primary) 55%, transparent);
 }
 .nav-progress-loading {
   animation: nav-progress-grow 10s cubic-bezier(0.08, 0.82, 0.17, 1) forwards;

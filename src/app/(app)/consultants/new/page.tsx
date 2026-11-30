@@ -15,7 +15,6 @@ export default async function NewConsultantPage() {
       <PageHeader
         eyebrow={<Breadcrumbs items={[{ label: "Consultants", href: "/consultants" }, { label: "New profile" }]} />}
         title="Add a consultant"
-        description="Name, phone, email, and the currency they will repay in."
       />
       <ConsultantForm mode="create" />
     </div>

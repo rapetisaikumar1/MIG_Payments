@@ -32,17 +32,17 @@ export function VerificationBadge({
   // string differs between the server render and hydration.
   const when = verifiedAt ? formatTimestamp(new Date(verifiedAt)) : null;
   return (
-    <span className="inline-flex flex-col items-start gap-1">
-      <Badge variant={variants[status]} dot data-verification={status}>
+    <span className="inline-flex flex-col items-start gap-0.5">
+      <Badge variant={variants[status]} data-verification={status}>
         {VERIFICATION_LABELS[status]}
       </Badge>
       {verifier && when ? (
-        <span className="text-[11px] leading-tight text-muted-foreground">
+        <span className="max-w-56 text-xs leading-4 whitespace-normal text-muted-foreground">
           {verifier} · {when}
         </span>
       ) : null}
       {status === "REJECTED" && reason ? (
-        <span className="max-w-48 text-[11px] leading-tight text-danger">{reason}</span>
+        <span className="max-w-56 text-xs leading-4 whitespace-normal text-danger">{reason}</span>
       ) : null}
     </span>
   );

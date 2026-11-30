@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { Currency, PlanStatus } from "@prisma/client";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -112,12 +113,10 @@ export function PlanEditor({
   }
 
   return (
-    <div className="grid gap-6">
-      <section className="rounded-lg border border-border bg-card shadow-xs">
-        <div className="border-b border-border px-4 py-3">
-          <h2 className="text-[15px] leading-snug font-semibold text-foreground">Plan details</h2>
-        </div>
-        <div className="grid gap-4 p-4 md:grid-cols-2">
+    <div className="grid max-w-3xl gap-8">
+      <section className="grid gap-4">
+        <h2 className="text-sm leading-6 font-semibold text-foreground">Plan details</h2>
+        <div className="grid gap-4 md:grid-cols-2">
           <FormField label="Placement" htmlFor="edit-label">
             <Input id="edit-label" value={label} onChange={(event) => setLabel(event.target.value)} />
           </FormField>
@@ -140,85 +139,90 @@ export function PlanEditor({
         </div>
       </section>
 
-      <DataTableShell
-        title="Instalments"
-        description="Changing a row updates the total."
-        actions={
-          <p className="text-[13px] text-muted-foreground">
-            Plan total{" "}
-            <strong className="tabular font-semibold text-foreground">{sum !== null ? formatMoney(sum, currency) : "—"}</strong>
-          </p>
-        }
-        footer={
-          <div className="flex w-full flex-col gap-3">
-            {error ? (
-              <p
-                className="rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
-                role="alert"
-              >
-                {error}
-              </p>
-            ) : null}
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              {canDelete ? (
-                <Button variant="destructive-outline" disabled={pending} onClick={removePlan}>
-                  <Trash2 />
-                  Delete plan
-                </Button>
-              ) : (
-                <span />
-              )}
-              <Button disabled={pending} onClick={save}>
-                {pending ? "Saving…" : "Save schedule"}
-              </Button>
-            </div>
-          </div>
-        }
-      >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10">#</TableHead>
-              <TableHead className="w-48">Due date</TableHead>
-              <TableHead className="w-44 text-right">Amount due ({currency})</TableHead>
-              <TableHead className="text-right">Already received</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row, index) => (
-              <TableRow key={row.id}>
-                <TableCell className="tabular text-muted-foreground">{index + 1}</TableCell>
-                <TableCell className="py-1.5">
-                  <Input
-                    type="date"
-                    value={row.dueDate}
-                    aria-label={`Due date for instalment ${index + 1}`}
-                    className="h-8 w-40"
-                    onChange={(event) =>
-                      setRows(rows.map((item) => (item.id === row.id ? { ...item, dueDate: event.target.value } : item)))
-                    }
-                  />
-                </TableCell>
-                <TableCell className="py-1.5">
-                  <Input
-                    inputMode="decimal"
-                    value={row.amount}
-                    aria-label={`Amount due for instalment ${index + 1}`}
-                    aria-invalid={parsed[index] === null ? true : undefined}
-                    className="ml-auto h-8 w-36 text-right tabular"
-                    onChange={(event) =>
-                      setRows(rows.map((item) => (item.id === row.id ? { ...item, amount: event.target.value } : item)))
-                    }
-                  />
-                </TableCell>
-                <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-subtle-foreground"}>
-                  {formatMoney(row.receivedCents, currency)}
-                </TableCell>
+      <div className="min-w-0">
+        <DataTableShell
+          title={
+            <>
+              Instalments
+              <Badge variant="secondary" className="tabular">
+                {rows.length}
+              </Badge>
+            </>
+          }
+          actions={
+            <p className="text-[13px] text-muted-foreground">
+              Plan total{" "}
+              <strong className="tabular font-semibold text-foreground">{sum !== null ? formatMoney(sum, currency) : "—"}</strong>
+            </p>
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10 tabular">#</TableHead>
+                <TableHead className="w-44">Due date</TableHead>
+                <TableHead className="w-44 text-right">Amount due ({currency})</TableHead>
+                <TableHead className="text-right">Already received</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </DataTableShell>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row, index) => (
+                <TableRow key={row.id}>
+                  <TableCell className="tabular text-muted-foreground">{index + 1}</TableCell>
+                  <TableCell className="py-1.5">
+                    <Input
+                      type="date"
+                      value={row.dueDate}
+                      aria-label={`Due date for instalment ${index + 1}`}
+                      className="w-40 tabular"
+                      onChange={(event) =>
+                        setRows(rows.map((item) => (item.id === row.id ? { ...item, dueDate: event.target.value } : item)))
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="py-1.5">
+                    <Input
+                      inputMode="decimal"
+                      value={row.amount}
+                      aria-label={`Amount due for instalment ${index + 1}`}
+                      aria-invalid={parsed[index] === null ? true : undefined}
+                      className="ml-auto block w-32 text-right tabular"
+                      onChange={(event) =>
+                        setRows(rows.map((item) => (item.id === row.id ? { ...item, amount: event.target.value } : item)))
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-subtle-foreground"}>
+                    {formatMoney(row.receivedCents, currency)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DataTableShell>
+
+        {error ? (
+          <p
+            className="mt-4 rounded-md border border-danger/15 bg-danger-soft px-3 py-2 text-[13px] text-danger"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : null}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+          {canDelete ? (
+            <Button variant="destructive-outline" disabled={pending} onClick={removePlan}>
+              <Trash2 />
+              Delete plan
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button disabled={pending} onClick={save}>
+            {pending ? "Saving…" : "Save schedule"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

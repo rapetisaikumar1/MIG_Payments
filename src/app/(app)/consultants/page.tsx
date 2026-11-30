@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Form from "next/form";
 import type { Currency } from "@prisma/client";
-import { Plus, Users } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -38,9 +38,7 @@ export default async function ConsultantsPage({
   return (
     <div>
       <PageHeader
-        eyebrow="Profiles"
         title="Consultants"
-        description="People placed into full-time roles who repay MiG on a monthly plan."
         actions={
           canCreate ? (
             <Link href="/consultants/new" className={cn(buttonVariants())}>
@@ -63,24 +61,24 @@ export default async function ConsultantsPage({
               name="currency"
               defaultValue={currency}
               aria-label="Currency"
-              className="w-full sm:w-40"
+              className="sm:w-40"
               selectClassName="w-full"
             >
               <option value="">USD and CAD</option>
               <option value="USD">USD only</option>
               <option value="CAD">CAD only</option>
             </NativeSelect>
-            <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-muted-foreground select-none sm:px-1">
+            <label className="flex h-8 cursor-pointer items-center gap-2 text-[13px] whitespace-nowrap text-foreground select-none max-sm:h-9 sm:px-1">
               <input
                 type="checkbox"
                 name="archived"
                 value="1"
                 defaultChecked={params.archived === "1"}
-                className="size-4 cursor-pointer rounded-[4px] border-input accent-primary"
+                className="size-4 cursor-pointer rounded-sm border-input accent-primary"
               />
               Include archived
             </label>
-            <Button variant="outline" type="submit" className="sm:ml-auto">
+            <Button variant="outline" type="submit">
               Filter
             </Button>
           </Form>
@@ -96,7 +94,6 @@ export default async function ConsultantsPage({
         {consultants.length === 0 ? (
           <EmptyState
             bare
-            icon={Users}
             title="No consultants match"
             description={canCreate ? "Create a profile when a candidate accepts a full-time offer." : "Try a different search."}
             action={
@@ -116,28 +113,62 @@ export default async function ConsultantsPage({
             }
           />
         ) : (
-          <Table>
+          <>
+          <ul className="divide-y divide-border md:hidden">
+            {consultants.map((consultant) => (
+              <li key={consultant.id} className={cn("flex items-start gap-3 px-4 py-3", consultant.archived && "bg-muted/30")}>
+                <ConsultantAvatar name={consultant.name} className="mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Link href={`/consultants/${consultant.id}`} className="truncate text-[13px] font-medium text-foreground hover:underline">
+                        {consultant.name}
+                      </Link>
+                      {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
+                    </div>
+                    <Money
+                      cents={consultant.outstandingCents}
+                      currency={consultant.currency}
+                      className={cn("shrink-0 text-[13px]", consultant.outstandingCents > 0 ? "font-medium" : "text-muted-foreground")}
+                    />
+                  </div>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {consultant.phone} · {consultant.email}
+                  </p>
+                  <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                    <span className="tabular">
+                      {consultant.planCount} {consultant.planCount === 1 ? "plan" : "plans"} · <Money cents={consultant.contractedCents} currency={consultant.currency} /> contracted
+                    </span>
+                    {consultant.missedCount ? (
+                      <span className="shrink-0 font-medium text-danger tabular">{consultant.missedCount} overdue</span>
+                    ) : null}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Table className="max-md:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Consultant</TableHead>
                 <TableHead>Currency</TableHead>
-                <TableHead className="text-right">Plans</TableHead>
-                <TableHead className="text-right">Contracted</TableHead>
-                <TableHead className="text-right">Outstanding</TableHead>
-                <TableHead className="text-right">Overdue</TableHead>
+                <TableHead className="text-right tabular">Plans</TableHead>
+                <TableHead className="text-right tabular">Contracted</TableHead>
+                <TableHead className="text-right tabular">Outstanding</TableHead>
+                <TableHead className="text-right tabular">Overdue</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {consultants.map((consultant) => (
                 <TableRow key={consultant.id} className={cn(consultant.archived && "bg-muted/30")}>
                   <TableCell className="py-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
                       <ConsultantAvatar name={consultant.name} />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <Link
                             href={`/consultants/${consultant.id}`}
-                            className="font-medium text-foreground outline-none hover:text-primary hover:underline focus-visible:underline"
+                            className="font-medium text-foreground outline-none hover:underline focus-visible:underline"
                           >
                             {consultant.name}
                           </Link>
@@ -150,26 +181,22 @@ export default async function ConsultantsPage({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="outline" className="tabular">
-                      {consultant.currency}
-                    </Badge>
+                    <Badge variant="outline">{consultant.currency}</Badge>
                   </TableCell>
                   <TableCell className="text-right tabular text-muted-foreground">{consultant.planCount}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular">
                     <Money cents={consultant.contractedCents} currency={consultant.currency} />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular">
                     <Money
                       cents={consultant.outstandingCents}
                       currency={consultant.currency}
                       className={cn(consultant.outstandingCents > 0 ? "font-medium" : "text-muted-foreground")}
                     />
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right tabular">
                     {consultant.missedCount ? (
-                      <Badge variant="danger" dot className="tabular">
-                        {consultant.missedCount}
-                      </Badge>
+                      <span className="tabular font-medium text-danger">{consultant.missedCount}</span>
                     ) : (
                       <span className="text-subtle-foreground">—</span>
                     )}
@@ -178,6 +205,7 @@ export default async function ConsultantsPage({
               ))}
             </TableBody>
           </Table>
+          </>
         )}
       </DataTableShell>
     </div>

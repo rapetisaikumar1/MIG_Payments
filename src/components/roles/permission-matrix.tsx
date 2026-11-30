@@ -77,7 +77,7 @@ export function PermissionMatrix({
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="divide-y divide-border rounded-lg border border-border bg-card">
       {PERMISSION_MODULES.map((module) => {
         const actions = module.actions.map((info) => info.action);
         const onCount = actions.filter((action) => selected.has(action)).length;
@@ -90,34 +90,29 @@ export function PermissionMatrix({
           <section
             key={module.key}
             aria-labelledby={headingId}
-            className="min-w-0 overflow-hidden rounded-lg border border-border bg-card shadow-xs"
+            className="grid min-w-0 gap-3 px-4 py-3.5 md:grid-cols-[220px_minmax(0,1fr)] md:gap-8"
           >
-            <header className="flex items-start justify-between gap-3 border-b border-border bg-muted/40 px-4 py-2.5">
-              <div className="min-w-0">
-                <h3 id={headingId} className="text-sm font-semibold text-foreground">
+            <header className="min-w-0">
+              <div className="flex items-center gap-2.5">
+                <label className={cn("inline-flex", moduleDisabled ? "cursor-not-allowed" : "cursor-pointer")}>
+                  <Checkbox
+                    checked={allOn}
+                    indeterminate={someOn}
+                    disabled={moduleDisabled}
+                    onCheckedChange={() => toggleModule(actions, !allOn)}
+                    aria-label={`Select all ${module.label} permissions`}
+                  />
+                </label>
+                <h3 id={headingId} className="text-[13px] leading-5 font-semibold text-foreground">
                   {module.label}
                 </h3>
-                {module.description ? <p className="mt-0.5 text-xs text-muted-foreground">{module.description}</p> : null}
-              </div>
-              <label
-                className={cn(
-                  "flex shrink-0 items-center gap-2 pt-0.5 text-xs text-muted-foreground",
-                  moduleDisabled ? "cursor-not-allowed" : "cursor-pointer",
-                )}
-              >
-                <span className="tabular">
+                <span className="ml-auto text-xs text-muted-foreground tabular md:ml-0">
                   {onCount}/{actions.length}
                 </span>
-                <Checkbox
-                  checked={allOn}
-                  indeterminate={someOn}
-                  disabled={moduleDisabled}
-                  onCheckedChange={() => toggleModule(actions, !allOn)}
-                  aria-label={`Select all ${module.label} permissions`}
-                />
-              </label>
+              </div>
+              {module.description ? <p className="mt-0.5 pl-6.5 text-xs text-muted-foreground">{module.description}</p> : null}
             </header>
-            <ul className="divide-y divide-border">
+            <ul className="grid gap-x-8 gap-y-2.5 pl-6.5 sm:grid-cols-2 md:pl-0">
               {module.actions.map((info) => {
                 const checked = selected.has(info.action);
                 const requirers = checked && !allLocked ? requiredBy(info.action, selected) : [];
@@ -132,37 +127,27 @@ export function PermissionMatrix({
                       ? "You don't have this permission, so you can't grant it"
                       : null;
                 return (
-                  <li key={info.action}>
-                    <label
-                      className={cn(
-                        "flex items-start gap-3 px-4 py-2.5 transition-colors",
-                        disabled ? "cursor-default" : "cursor-pointer hover:bg-muted/40",
-                      )}
-                    >
+                  <li key={info.action} className="min-w-0">
+                    <label className={cn("flex items-start gap-2.5", disabled ? "cursor-default" : "cursor-pointer")}>
                       <Checkbox
                         checked={checked}
                         disabled={disabled}
                         onCheckedChange={(next) => toggle(info.action, Boolean(next))}
                         className="mt-0.5"
                       />
-                      <span className="grid min-w-0 gap-0.5">
+                      <span className="grid min-w-0">
                         <span
                           className={cn(
-                            "text-[13px] font-medium",
+                            "text-[13px] leading-5 font-medium",
                             lacking && !checked && !readOnly ? "text-muted-foreground" : "text-foreground",
                           )}
                         >
                           {info.label}
                         </span>
-                        <span className="text-xs text-muted-foreground">{info.description}</span>
+                        <span className="text-xs leading-4 text-muted-foreground">{info.description}</span>
                         {hint ? (
-                          <span
-                            className={cn(
-                              "mt-0.5 inline-flex items-center gap-1 text-xs",
-                              locked ? "text-primary" : "text-subtle-foreground",
-                            )}
-                          >
-                            <Lock className="size-3 shrink-0" aria-hidden />
+                          <span className="mt-1 inline-flex items-center gap-1 text-xs leading-4 text-muted-foreground">
+                            <Lock className="size-3 shrink-0 text-subtle-foreground" aria-hidden />
                             {hint}
                           </span>
                         ) : null}

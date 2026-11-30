@@ -7,16 +7,16 @@ import { cn } from "cn"
  * Put a lucide icon as the first child; it is coloured by the variant.
  */
 const alertVariants = cva(
-  "relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[16px_1fr] has-[>svg]:gap-x-3 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0",
+  "relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-md border px-3 py-2.5 text-[13px] leading-5 has-[>svg]:grid-cols-[16px_1fr] has-[>svg]:gap-x-2.5 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "border-border bg-card text-foreground [&>svg]:text-muted-foreground",
-        info: "border-info/20 bg-info-soft text-foreground [&>svg]:text-info",
-        success: "border-success/20 bg-success-soft text-foreground [&>svg]:text-success",
-        warning: "border-warning/25 bg-warning-soft text-foreground [&>svg]:text-warning",
-        danger: "border-danger/20 bg-danger-soft text-foreground [&>svg]:text-danger",
-        violet: "border-violet/20 bg-violet-soft text-foreground [&>svg]:text-violet",
+        default: "border-border bg-muted/60 text-foreground [&>svg]:text-muted-foreground",
+        info: "border-info/15 bg-info-soft text-foreground [&>svg]:text-info",
+        success: "border-success/15 bg-success-soft text-foreground [&>svg]:text-success",
+        warning: "border-warning/20 bg-warning-soft text-foreground [&>svg]:text-warning",
+        danger: "border-danger/15 bg-danger-soft text-foreground [&>svg]:text-danger",
+        violet: "border-violet/15 bg-violet-soft text-foreground [&>svg]:text-violet",
       },
     },
     defaultVariants: { variant: "default" },
@@ -52,7 +52,7 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
   return (
     <div
       data-slot="alert-description"
-      className={cn("col-start-2 text-[13px] leading-relaxed text-muted-foreground [&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2", className)}
+      className={cn("col-start-2 text-[13px] leading-5 text-foreground/80 [&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-2", className)}
       {...props}
     />
   )

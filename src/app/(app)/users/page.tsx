@@ -1,14 +1,13 @@
 import Link from "next/link";
 import Form from "next/form";
-import { KeyRound, SearchX, UserCheck, UserX, Users } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DataTableShell, SearchInput } from "@/components/data-table-shell";
+import { DataTableShell, SearchInput, ToolbarGroup, toolbarClasses } from "@/components/data-table-shell";
+import { SegmentedLinks } from "@/components/link-tabs";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { StatCard, StatGrid } from "@/components/stat-card";
 import { AddUserButton, UserActionsProvider, UserRowActions } from "@/components/users/user-actions";
 import { MustChangePasswordBadge, RoleBadge, UserStatusBadge } from "@/components/users/user-badges";
 import { formatDate, formatDateTime, formatRelative, initialsFor } from "@/components/users/format";
@@ -55,41 +54,36 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   };
   const roleHref = (role: { id: string }) => (canViewRoles ? `/roles/${role.id}` : undefined);
 
+  const segments: { id: Status; label: string; count: number }[] = [
+    { id: "all", label: "All", count: everyone.length },
+    { id: "active", label: "Active", count: active },
+    { id: "inactive", label: "Inactive", count: everyone.length - active },
+  ];
+
   return (
     <div>
-      <PageHeader
-        eyebrow="Administration"
-        title="Users"
-        description="People who can sign in, the role each one holds, and whether their account is active."
-        actions={canManage ? <AddUserButton assignableRoles={assignableRoles} /> : null}
-      />
-
-      <StatGrid className="mb-6 grid-cols-2">
-        <StatCard label="Total users" value={everyone.length} icon={Users} href={statusHref("all")} />
-        <StatCard label="Active" value={active} icon={UserCheck} tone="success" href={statusHref("active")} />
-        <StatCard label="Inactive" value={everyone.length - active} icon={UserX} href={statusHref("inactive")} />
-        <StatCard
-          label="Must change password"
-          value={mustChange}
-          icon={KeyRound}
-          tone={mustChange ? "warning" : "default"}
-          hint="Active users who haven't chosen their own password yet"
-        />
-      </StatGrid>
+      <PageHeader title="Users" actions={canManage ? <AddUserButton assignableRoles={assignableRoles} /> : null} />
 
       <UserActionsProvider assignableRoles={assignableRoles}>
         <DataTableShell
           toolbar={
-            <Form action="/users" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-              <label htmlFor="users-q" className="sr-only">
-                Search users
-              </label>
-              <SearchInput id="users-q" name="q" defaultValue={q} placeholder="Search name or email" />
-              <div className="grid grid-cols-2 gap-2 sm:flex">
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedLinks
+                label="Filter by status"
+                active={status}
+                items={segments.map((segment) => ({ ...segment, href: statusHref(segment.id) }))}
+                className="max-sm:w-full"
+              />
+              <Form action="/users" className={cn(toolbarClasses, "max-sm:w-full")}>
+                <label htmlFor="users-q" className="sr-only">
+                  Search users
+                </label>
+                <SearchInput id="users-q" name="q" defaultValue={q} placeholder="Search name or email" />
+                {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
                 <label htmlFor="users-role" className="sr-only">
                   Role
                 </label>
-                <NativeSelect id="users-role" name="roleId" defaultValue={roleId} className="w-full sm:w-44" selectClassName="w-full">
+                <NativeSelect id="users-role" name="roleId" defaultValue={roleId} className="sm:w-44" selectClassName="w-full">
                   <option value="">All roles</option>
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
@@ -97,41 +91,39 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     </option>
                   ))}
                 </NativeSelect>
-                <label htmlFor="users-status" className="sr-only">
-                  Status
-                </label>
-                <NativeSelect id="users-status" name="status" defaultValue={status} className="w-full sm:w-36" selectClassName="w-full">
-                  <option value="all">Any status</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </NativeSelect>
-              </div>
-              <div className="flex gap-2">
-                <Button type="submit" variant="outline" className="flex-1 sm:flex-none">
-                  Filter
-                </Button>
-                {filtered ? (
-                  <Link href="/users" className={cn(buttonVariants({ variant: "ghost" }), "flex-1 sm:flex-none")}>
-                    Clear
-                  </Link>
-                ) : null}
-              </div>
-            </Form>
+                <ToolbarGroup>
+                  <Button type="submit" variant="outline">
+                    Filter
+                  </Button>
+                  {filtered ? (
+                    <Link href="/users" className={buttonVariants({ variant: "ghost" })}>
+                      Clear
+                    </Link>
+                  ) : null}
+                </ToolbarGroup>
+              </Form>
+            </div>
           }
           footer={
             users.length ? (
-              <span className="tabular">
-                {filtered
-                  ? `${users.length} of ${everyone.length} ${everyone.length === 1 ? "user" : "users"}`
-                  : `${users.length} ${users.length === 1 ? "user" : "users"}`}
-              </span>
+              <>
+                <span className="tabular">
+                  {filtered
+                    ? `${users.length} of ${everyone.length} ${everyone.length === 1 ? "user" : "users"}`
+                    : `${users.length} ${users.length === 1 ? "user" : "users"}`}
+                </span>
+                {mustChange ? (
+                  <span className="text-warning tabular" title="Active users who haven't chosen their own password yet">
+                    {mustChange} must change password
+                  </span>
+                ) : null}
+              </>
             ) : undefined
           }
         >
           {users.length === 0 ? (
             <EmptyState
               bare
-              icon={filtered ? SearchX : Users}
               title={filtered ? "No users match these filters" : "No users yet"}
               description={filtered ? "Try a different name, role or status." : "Add someone to give them access."}
               action={
@@ -146,16 +138,17 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             <>
               <ul className="divide-y divide-border md:hidden">
                 {users.map((user) => (
-                  <li key={user.id} className="flex items-start gap-3 px-4 py-3">
-                    <UserAvatar user={user} />
+                  <li key={user.id} className="flex items-start gap-3 py-2.5 pr-2 pl-4">
+                    <UserAvatar user={user} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <UserName user={user} />
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <RoleBadge role={user.role} href={roleHref(user.role)} />
                         <UserStatusBadge active={user.active} />
                         {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
                       </div>
-                      <p className="mt-1.5 text-xs text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         Last sign-in{" "}
                         {user.lastLoginAt ? (
                           <time dateTime={user.lastLoginAt} title={formatDateTime(user.lastLoginAt)}>
@@ -170,38 +163,40 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </li>
                 ))}
               </ul>
-              <Table className="min-w-[860px] max-md:hidden">
+              <Table className="min-w-[900px] max-md:hidden">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>User</TableHead>
-                    <TableHead className="w-44">Role</TableHead>
-                    <TableHead className="w-64">Status</TableHead>
-                    <TableHead className="w-36">Last sign-in</TableHead>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead className="w-40">Role</TableHead>
+                    <TableHead className="w-56">Status</TableHead>
+                    <TableHead className="w-32">Last sign-in</TableHead>
                     <TableHead className="w-32">Created</TableHead>
-                    <TableHead className="w-12">
+                    <TableHead className="w-10">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {users.map((user) => (
-                    <TableRow key={user.id} className={cn(!user.active && "text-muted-foreground")}>
+                    <TableRow key={user.id}>
                       <TableCell>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5">
                           <UserAvatar user={user} />
                           <UserName user={user} />
                         </div>
                       </TableCell>
+                      <TableCell className="max-w-72 truncate text-muted-foreground">{user.email}</TableCell>
                       <TableCell>
                         <RoleBadge role={user.role} href={roleHref(user.role)} />
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex items-center gap-1.5">
                           <UserStatusBadge active={user.active} />
                           {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
                         </div>
                       </TableCell>
-                      <TableCell className="text-[13px] text-muted-foreground">
+                      <TableCell className="text-muted-foreground">
                         {user.lastLoginAt ? (
                           <time dateTime={user.lastLoginAt} title={formatDateTime(user.lastLoginAt)}>
                             {formatRelative(user.lastLoginAt)}
@@ -210,12 +205,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                           <span className="text-subtle-foreground">Never</span>
                         )}
                       </TableCell>
-                      <TableCell className="text-[13px] text-muted-foreground tabular">
+                      <TableCell className="text-muted-foreground tabular">
                         <time dateTime={user.createdAt} title={formatDateTime(user.createdAt)}>
                           {formatDate(user.createdAt)}
                         </time>
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="py-1 pr-2! text-right">
                         <UserRowActions user={user} />
                       </TableCell>
                     </TableRow>
@@ -230,9 +225,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   );
 }
 
-function UserAvatar({ user }: { user: UserView }) {
+function UserAvatar({ user, className }: { user: UserView; className?: string }) {
   return (
-    <Avatar className={cn(!user.active && "bg-muted text-muted-foreground")}>
+    <Avatar size="sm" className={cn(!user.active && "bg-muted text-subtle-foreground", className)}>
       <AvatarFallback>{initialsFor(user.name)}</AvatarFallback>
     </Avatar>
   );
@@ -240,17 +235,17 @@ function UserAvatar({ user }: { user: UserView }) {
 
 function UserName({ user }: { user: UserView }) {
   return (
-    <div className="min-w-0">
-      <p className="flex min-w-0 items-center gap-1.5">
-        <Link
-          href={`/users/${user.id}`}
-          className="truncate text-sm font-medium text-foreground outline-none hover:underline focus-visible:underline"
-        >
-          {user.name}
-        </Link>
-        {user.isSelf ? <span className="shrink-0 text-xs text-muted-foreground">(you)</span> : null}
-      </p>
-      <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-    </div>
+    <p className="flex min-w-0 items-center gap-1.5">
+      <Link
+        href={`/users/${user.id}`}
+        className={cn(
+          "truncate font-medium outline-none hover:underline focus-visible:underline",
+          user.active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {user.name}
+      </Link>
+      {user.isSelf ? <span className="shrink-0 text-xs text-muted-foreground">(you)</span> : null}
+    </p>
   );
 }

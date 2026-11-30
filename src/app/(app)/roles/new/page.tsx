@@ -14,8 +14,8 @@ export default async function NewRolePage() {
         title="Create role"
         description={
           actor.isSuperAdmin
-            ? "Name the role and pick its permissions. You can assign it to users once it's saved."
-            : "Name the role and pick its permissions. You can only grant permissions you have yourself."
+            ? "You can assign it to users once it's saved."
+            : "You can only grant permissions you have yourself."
         }
       />
       <RoleForm grantable={actor.isSuperAdmin ? "all" : actor.permissions} editable />

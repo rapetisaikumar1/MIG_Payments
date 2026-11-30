@@ -2,14 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArchiveConsultant } from "@/components/archive-consultant";
 import { ClosePlanDialog, ReopenPlanDialog } from "@/components/close-plan-dialog";
-import type { PlanStatus } from "@prisma/client";
-import { AlertTriangle, CalendarPlus, CircleDollarSign, FileSignature, Mail, Pencil, Phone, Plus, Wallet } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import type { PlanStatus, VerificationStatus } from "@prisma/client";
+import { AlertTriangle, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { PageHeader, SectionHeader } from "@/components/page-header";
@@ -18,7 +16,7 @@ import { PaymentDialog } from "@/components/payment-dialog";
 import { ProofGallery } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
-import { formatDisplayDate, todayISO } from "@/lib/dates";
+import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS, planStatusLabel } from "@/lib/closure";
 import { getConsultant } from "@/lib/queries";
 import { can } from "@/lib/permissions";
@@ -64,31 +62,26 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
           />
         }
         title={
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <>
             <span>{consultant.name}</span>
-            <Badge variant="outline" className="tabular">
-              {consultant.currency}
-            </Badge>
-            {consultant.archived ? (
-              <Badge variant="neutral" dot>
-                Archived consultant
-              </Badge>
-            ) : null}
-          </span>
+            <Badge variant="outline">{consultant.currency}</Badge>
+            {consultant.archived ? <Badge variant="neutral">Archived consultant</Badge> : null}
+          </>
         }
-        description={
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
-              <Phone aria-hidden className="size-3.5 text-subtle-foreground" />
-              <span className="sr-only">Phone:</span>
-              {consultant.phone}
+        meta={
+          <>
+            <span>
+              <span className="sr-only">Phone: </span>
+              <span className="tabular">{consultant.phone}</span>
             </span>
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Mail aria-hidden className="size-3.5 shrink-0 text-subtle-foreground" />
-              <span className="sr-only">Email:</span>
-              <span className="break-all">{consultant.email}</span>
+            <span aria-hidden className="-mx-1.5 text-subtle-foreground">
+              ·
             </span>
-          </span>
+            <span className="min-w-0 break-all">
+              <span className="sr-only">Email: </span>
+              {consultant.email}
+            </span>
+          </>
         }
         actions={
           <>
@@ -97,7 +90,6 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
             ) : null}
             {canEdit ? (
               <Link href={`/consultants/${consultant.id}/edit`} className={cn(buttonVariants({ variant: "outline" }))}>
-                <Pencil />
                 Edit profile
               </Link>
             ) : null}
@@ -112,26 +104,11 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
       />
 
       <StatGrid>
-        <StatCard
-          label="Contracted"
-          icon={FileSignature}
-          value={<Money cents={consultant.contractedCents} currency={consultant.currency} />}
-        />
-        <StatCard
-          label="Received"
-          icon={Wallet}
-          tone="success"
-          value={<Money cents={consultant.receivedCents} currency={consultant.currency} />}
-        />
-        <StatCard
-          label="Outstanding"
-          icon={CircleDollarSign}
-          tone="info"
-          value={<Money cents={consultant.outstandingCents} currency={consultant.currency} />}
-        />
+        <StatCard label="Contracted" value={<Money cents={consultant.contractedCents} currency={consultant.currency} />} />
+        <StatCard label="Received" value={<Money cents={consultant.receivedCents} currency={consultant.currency} />} />
+        <StatCard label="Outstanding" value={<Money cents={consultant.outstandingCents} currency={consultant.currency} />} />
         <StatCard
           label="Overdue instalments"
-          icon={AlertTriangle}
           tone={overdueCount ? "danger" : "default"}
           value={overdueCount}
           hint={overdueCount ? "Past due and not fully paid" : "Nothing overdue"}
@@ -139,24 +116,27 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
       </StatGrid>
 
       {consultant.notes ? (
-        <div className="mt-4 rounded-lg border border-border bg-card px-4 py-3 shadow-xs">
-          <p className="text-xs font-medium text-muted-foreground">Notes</p>
-          <p className="mt-1 max-w-3xl text-sm whitespace-pre-line text-foreground">{consultant.notes}</p>
-        </div>
+        <dl className="mt-4 flex flex-col gap-0.5 text-[13px] leading-5 sm:flex-row sm:gap-3">
+          <dt className="shrink-0 text-muted-foreground">Notes</dt>
+          <dd className="max-w-3xl whitespace-pre-line text-foreground">{consultant.notes}</dd>
+        </dl>
       ) : null}
 
       <section className="mt-8">
         <SectionHeader
-          title="Payment plans"
-          description={
-            consultant.plans.length
-              ? `${consultant.plans.length} ${consultant.plans.length === 1 ? "plan" : "plans"} · newest first`
-              : undefined
+          title={
+            <>
+              Payment plans
+              {consultant.plans.length ? (
+                <Badge variant="secondary" className="tabular">
+                  {consultant.plans.length}
+                </Badge>
+              ) : null}
+            </>
           }
         />
         {consultant.plans.length === 0 ? (
           <EmptyState
-            icon={CalendarPlus}
             title="No payment plan yet"
             description={`Create one when ${consultant.name.split(" ")[0]} starts the full-time role. Split the total across monthly instalments.`}
             action={
@@ -176,91 +156,152 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                 plan.status === "ACTIVE"
                   ? plan.instalments.find((row) => row.status !== "PAID" && row.status !== "WAIVED")
                   : undefined;
+              const actions = (
+                <>
+                  {canEditPlan && plan.status !== "CLOSED_EARLY" ? (
+                    <Link
+                      href={`/consultants/${consultant.id}/plans/${plan.id}`}
+                      className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                    >
+                      Edit schedule
+                    </Link>
+                  ) : null}
+                  {canClose && plan.status === "ACTIVE" ? (
+                    <ClosePlanDialog
+                      planId={plan.id}
+                      label={plan.label}
+                      currency={plan.currency}
+                      totalCents={plan.totalAmountCents}
+                      confirmedCents={plan.confirmedCents}
+                      writtenOffCents={plan.outstandingCents}
+                      today={today}
+                    />
+                  ) : null}
+                  {canReopen && plan.status === "CLOSED_EARLY" ? (
+                    <ReopenPlanDialog planId={plan.id} label={plan.label} />
+                  ) : null}
+                </>
+              );
               return (
-                <DataTableShell
+                <section
                   key={plan.id}
-                  title={
-                    <span className="flex flex-wrap items-center gap-2">
-                      {plan.label}
-                      <PlanStatusBadge status={plan.status} />
-                    </span>
-                  }
-                  description={`First due ${formatDisplayDate(plan.firstPaymentDate)} · ${plan.instalments.length} instalments`}
-                  actions={
-                    <>
-                      {canEditPlan && plan.status !== "CLOSED_EARLY" ? (
-                        <Link
-                          href={`/consultants/${consultant.id}/plans/${plan.id}`}
-                          className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-                        >
-                          <Pencil />
-                          Edit schedule
-                        </Link>
-                      ) : null}
-                      {canClose && plan.status === "ACTIVE" ? (
-                        <ClosePlanDialog
-                          planId={plan.id}
-                          label={plan.label}
-                          currency={plan.currency}
-                          totalCents={plan.totalAmountCents}
-                          confirmedCents={plan.confirmedCents}
-                          writtenOffCents={plan.outstandingCents}
-                          today={today}
-                        />
-                      ) : null}
-                      {canReopen && plan.status === "CLOSED_EARLY" ? (
-                        <ReopenPlanDialog planId={plan.id} label={plan.label} />
-                      ) : null}
-                    </>
-                  }
-                  toolbar={
-                    <div className="grid gap-3">
-                      {closed && plan.closureReason ? (
-                        <Alert>
-                          <AlertTriangle />
-                          <AlertTitle>{CLOSURE_REASON_LABELS[plan.closureReason]}</AlertTitle>
-                          <AlertDescription>
-                            {[
-                              plan.closureDate ? formatDisplayDate(plan.closureDate) : null,
-                              plan.closedByName ? `closed by ${plan.closedByName}` : null,
-                              plan.closureNotes,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </AlertDescription>
-                        </Alert>
-                      ) : null}
-                      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-                        <PlanFigure label="Total">
-                          <Money cents={plan.totalAmountCents} currency={plan.currency} />
-                        </PlanFigure>
-                        <PlanFigure label="Received">
-                          <Money cents={plan.receivedCents} currency={plan.currency} />
-                        </PlanFigure>
-                        <PlanFigure label={closed ? "Written off" : "Outstanding"} tone={closed ? "muted" : undefined}>
-                          <Money cents={closed ? plan.writtenOffCents : plan.outstandingCents} currency={plan.currency} />
-                        </PlanFigure>
-                        <PlanFigure label="Next due" tone={nextDue?.status === "MISSED" ? "danger" : undefined}>
-                          {nextDue ? (
-                            <span className="flex flex-col">
-                              <span>{formatDisplayDate(nextDue.dueDate)}</span>
-                              <span className="text-xs font-normal text-muted-foreground">
-                                <Money cents={nextDue.outstandingCents} currency={plan.currency} /> left
-                              </span>
-                            </span>
-                          ) : (
-                            <span className="text-subtle-foreground">—</span>
-                          )}
-                        </PlanFigure>
-                      </dl>
-                    </div>
-                  }
-                  footer={plan.notes ? <p className="whitespace-pre-line">{plan.notes}</p> : undefined}
+                  aria-label={plan.label}
+                  className="min-w-0 overflow-hidden rounded-lg border border-border bg-card"
                 >
-                  <Table>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-2.5">
+                    <div className="min-w-0">
+                      <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 font-semibold text-foreground">
+                        {plan.label}
+                        <PlanStatusBadge status={plan.status} />
+                      </h3>
+                      <p className="text-xs leading-4 text-muted-foreground">
+                        First due <span className="tabular">{formatDisplayDate(plan.firstPaymentDate)}</span>
+                        <span aria-hidden className="mx-1 text-subtle-foreground">
+                          ·
+                        </span>
+                        <span className="tabular">{plan.instalments.length}</span> instalments
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">{actions}</div>
+                  </div>
+
+                  {closed && plan.closureReason ? (
+                    <div className="flex gap-2.5 border-b border-border bg-warning-soft/50 px-4 py-2.5 text-[13px] leading-5">
+                      <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+                      <p className="min-w-0">
+                        <span className="font-medium text-foreground">{CLOSURE_REASON_LABELS[plan.closureReason]}</span>
+                        {[
+                          plan.closureDate ? formatDisplayDate(plan.closureDate) : null,
+                          plan.closedByName ? `closed by ${plan.closedByName}` : null,
+                          plan.closureNotes,
+                        ]
+                          .filter(Boolean)
+                          .map((part, index) => (
+                            <span key={index} className="text-muted-foreground">
+                              <span aria-hidden className="mx-1.5 text-subtle-foreground">
+                                ·
+                              </span>
+                              {part}
+                            </span>
+                          ))}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <StatGrid size="sm" className="rounded-none border-0 border-b">
+                    <StatCard label="Total" value={<Money cents={plan.totalAmountCents} currency={plan.currency} />} />
+                    <StatCard label="Received" value={<Money cents={plan.receivedCents} currency={plan.currency} />} />
+                    <StatCard
+                      label={closed ? "Written off" : "Outstanding"}
+                      value={
+                        <Money
+                          cents={closed ? plan.writtenOffCents : plan.outstandingCents}
+                          currency={plan.currency}
+                          className={cn(closed && "text-muted-foreground")}
+                        />
+                      }
+                    />
+                    <StatCard
+                      label="Next due"
+                      tone={nextDue?.status === "MISSED" ? "danger" : "default"}
+                      value={
+                        nextDue ? (
+                          formatDisplayDate(nextDue.dueDate)
+                        ) : (
+                          <span className="text-subtle-foreground">—</span>
+                        )
+                      }
+                      hint={
+                        nextDue ? (
+                          <>
+                            <Money cents={nextDue.outstandingCents} currency={plan.currency} /> left
+                          </>
+                        ) : undefined
+                      }
+                    />
+                  </StatGrid>
+
+                  <ul className="divide-y divide-border md:hidden">
+                    {plan.instalments.map((instalment) => (
+                      <li key={instalment.id} className="grid grid-cols-1 gap-1.5 px-4 py-3 text-[13px]">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <p className="min-w-0">
+                            <span className="text-muted-foreground tabular">#{instalment.sequence}</span>{" "}
+                            <span className="font-medium tabular">{formatDisplayDate(instalment.dueDate)}</span>
+                          </p>
+                          <Money cents={instalment.amountDueCents} currency={plan.currency} className="shrink-0 font-medium" />
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Received{" "}
+                          <Money
+                            cents={instalment.amountReceivedCents}
+                            currency={plan.currency}
+                            className={cn(instalment.amountReceivedCents ? "text-foreground" : null)}
+                          />
+                          {instalment.dateReceived ? <span className="tabular"> · {formatDisplayDate(instalment.dateReceived)}</span> : null}
+                          {instalment.method ? ` · ${instalment.method}` : null}
+                          {instalment.reference ? ` · ${instalment.reference}` : null}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusBadge status={instalment.status} />
+                          {instalment.verificationStatus !== "NONE" ? <VerificationBadge status={instalment.verificationStatus} /> : null}
+                          <div className="ml-auto flex items-center gap-2">
+                            {instalment.proofs.length ? <ProofGallery proofs={instalment.proofs} /> : null}
+                            {canRecord && !(plan.status === "CANCELLED" || plan.status === "CLOSED_EARLY" || instalment.status === "WAIVED") ? (
+                              <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} instalment={instalment} />
+                            ) : null}
+                          </div>
+                        </div>
+                        {instalment.verificationStatus === "REJECTED" && instalment.rejectionReason ? (
+                          <p className="text-xs text-danger">{instalment.rejectionReason}</p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <Table className="max-md:hidden">
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-10">#</TableHead>
+                        <TableHead className="w-10 tabular">#</TableHead>
                         <TableHead>Due</TableHead>
                         <TableHead className="text-right">Amount</TableHead>
                         <TableHead className="text-right">Received</TableHead>
@@ -278,16 +319,13 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                     </TableHeader>
                     <TableBody>
                       {plan.instalments.map((instalment) => (
-                        <TableRow
-                          key={instalment.id}
-                          className={cn(instalment.status === "MISSED" && "bg-danger-soft/40 hover:bg-danger-soft/60")}
-                        >
-                          <TableCell className="tabular text-muted-foreground">{instalment.sequence}</TableCell>
+                        <TableRow key={instalment.id}>
+                          <TableCell className="w-10 tabular text-muted-foreground">{instalment.sequence}</TableCell>
                           <TableCell className="tabular">{formatDisplayDate(instalment.dueDate)}</TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="text-right tabular">
                             <Money cents={instalment.amountDueCents} currency={plan.currency} />
                           </TableCell>
-                          <TableCell className="text-right">
+                          <TableCell className="text-right tabular">
                             <Money
                               cents={instalment.amountReceivedCents}
                               currency={plan.currency}
@@ -313,18 +351,14 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             <StatusBadge status={instalment.status} />
                           </TableCell>
                           <TableCell>
-                            {instalment.verificationStatus === "NONE" ? (
-                              <span className="text-subtle-foreground">—</span>
-                            ) : (
-                              <VerificationBadge
-                                status={instalment.verificationStatus}
-                                verifier={instalment.verifiedByName}
-                                verifiedAt={instalment.verifiedAt}
-                                reason={instalment.rejectionReason}
-                              />
-                            )}
+                            <VerificationCell
+                              status={instalment.verificationStatus}
+                              verifier={instalment.verifiedByName}
+                              verifiedAt={instalment.verifiedAt}
+                              reason={instalment.rejectionReason}
+                            />
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="py-1.5">
                             <ProofGallery proofs={instalment.proofs} />
                           </TableCell>
                           {canRecord ? (
@@ -343,7 +377,14 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                       ))}
                     </TableBody>
                   </Table>
-                </DataTableShell>
+
+                  {plan.notes ? (
+                    <div className="flex gap-4 border-t border-border px-4 py-2.5 text-xs leading-4">
+                      <span className="shrink-0 text-muted-foreground">Notes</span>
+                      <p className="min-w-0 whitespace-pre-line text-foreground">{plan.notes}</p>
+                    </div>
+                  ) : null}
+                </section>
               );
             })}
           </div>
@@ -353,42 +394,46 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
   );
 }
 
-const planStatusVariant: Record<PlanStatus, "primary" | "success" | "neutral" | "warning"> = {
-  ACTIVE: "primary",
-  COMPLETED: "success",
+// Active = in progress (green), Completed = resolved (quiet outline), Cancelled = gray, Closed early = amber.
+const planStatusVariant: Record<PlanStatus, "success" | "outline" | "neutral" | "warning"> = {
+  ACTIVE: "success",
+  COMPLETED: "outline",
   CANCELLED: "neutral",
   CLOSED_EARLY: "warning",
 };
 
 function PlanStatusBadge({ status }: { status: PlanStatus }) {
   return (
-    <Badge variant={planStatusVariant[status]} dot>
-      {planStatusLabel(status)}
-    </Badge>
+    <Badge variant={planStatusVariant[status]}>{planStatusLabel(status)}</Badge>
   );
 }
 
-function PlanFigure({
-  label,
-  tone,
-  children,
+/**
+ * Verification column: just the badge. Who verified and when lives in the tooltip and
+ * for screen readers; only a rejection reason earns a visible second line.
+ */
+function VerificationCell({
+  status,
+  verifier,
+  verifiedAt,
+  reason,
 }: {
-  label: string;
-  tone?: "muted" | "danger";
-  children: React.ReactNode;
+  status: VerificationStatus;
+  verifier: string | null;
+  verifiedAt: string | null;
+  reason: string | null;
 }) {
+  if (status === "NONE") return <span className="text-subtle-foreground">—</span>;
+  const by = verifier && verifiedAt ? `${verifier} · ${formatTimestamp(new Date(verifiedAt))}` : null;
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd
-        className={cn(
-          "mt-0.5 tabular text-[15px] font-semibold text-foreground",
-          tone === "muted" && "text-muted-foreground",
-          tone === "danger" && "text-danger",
-        )}
-      >
-        {children}
-      </dd>
-    </div>
+    <span className="inline-flex flex-col items-start gap-0.5" title={by ?? undefined}>
+      <VerificationBadge status={status} />
+      {by ? <span className="sr-only">{by}</span> : null}
+      {status === "REJECTED" && reason ? (
+        <span className="max-w-56 text-xs leading-4 whitespace-normal text-danger">
+          {reason}
+        </span>
+      ) : null}
+    </span>
   );
 }

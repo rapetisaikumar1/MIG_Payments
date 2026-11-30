@@ -99,7 +99,7 @@ function LogoMark({ className }: { className?: string }) {
     <span
       aria-hidden
       className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-[13px] font-bold tracking-tight text-primary-foreground shadow-xs",
+        "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground",
         className,
       )}
     >
@@ -113,11 +113,11 @@ function Wordmark({ onNavigate }: { onNavigate?: () => void }) {
     <Link
       href="/"
       onClick={onNavigate}
-      className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/25"
+      className="-mx-1.5 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <LogoMark />
-      <span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
-        MiG <span className="font-medium text-muted-foreground">Payments</span>
+      <span className="text-[13px] font-semibold text-foreground">
+        MiG <span className="font-normal text-muted-foreground">Payments</span>
       </span>
     </Link>
   );
@@ -162,18 +162,18 @@ export function AppShell({
 
   const nav = (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-14 shrink-0 items-center px-4">
+      <div className="flex h-12 shrink-0 items-center px-4">
         <Wordmark onNavigate={close} />
       </div>
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-2.5 pt-1 pb-4">
         {groups.map((group, index) => (
-          <div key={group.label ?? `group-${index}`} className={cn(index > 0 && "mt-5")}>
+          <div key={group.label ?? `group-${index}`} className={cn(index > 0 && "mt-4")}>
             {group.label ? (
-              <p className="mb-1 px-2.5 text-[11px] font-semibold tracking-[0.06em] text-subtle-foreground uppercase">
+              <p className="mb-0.5 flex h-6 items-center px-2 text-xs font-medium text-muted-foreground">
                 {group.label}
               </p>
             ) : null}
-            <ul className="grid gap-0.5">
+            <ul className="grid gap-px">
               {group.items.map((item) => {
                 const active = isActive(pathname, item);
                 const Icon = item.icon;
@@ -184,27 +184,24 @@ export function AppShell({
                       onClick={close}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "group/nav relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/25",
+                        "group/nav relative flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:h-7",
                         active
-                          ? "bg-primary-soft font-medium text-primary"
-                          : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                          : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
                       )}
                     >
-                      {active ? (
-                        <span aria-hidden className="absolute top-1.5 bottom-1.5 -left-3 w-[3px] rounded-r-full bg-primary" />
-                      ) : null}
                       <Icon
                         className={cn(
                           "size-4 shrink-0",
-                          active ? "text-primary" : "text-subtle-foreground group-hover/nav:text-muted-foreground",
+                          active ? "text-foreground" : "text-muted-foreground group-hover/nav:text-foreground",
                         )}
                       />
                       <span className="flex-1 truncate">{item.label}</span>
                       {item.badge ? (
                         <span
                           className={cn(
-                            "tabular min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold",
-                            active ? "bg-primary text-primary-foreground" : "bg-violet-soft text-violet ring-1 ring-violet/20 ring-inset",
+                            "tabular min-w-[18px] rounded-full px-1.5 text-center text-[11px] leading-[18px] font-semibold",
+                            active ? "bg-card text-foreground ring-1 ring-border ring-inset" : "bg-primary text-primary-foreground",
                           )}
                           aria-label={`${item.badge} awaiting verification`}
                         >
@@ -219,26 +216,26 @@ export function AppShell({
           </div>
         ))}
       </nav>
-      <div className="shrink-0 border-t border-sidebar-border p-3">
+      <div className="shrink-0 border-t border-sidebar-border px-2.5 py-2">
         {showSync ? (
-          <p className="mb-2 flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
-            <RefreshCw className="size-3 text-subtle-foreground" aria-hidden />
-            {syncLabel}
+          <p className="flex h-7 items-center gap-2 px-2 text-xs text-muted-foreground">
+            <RefreshCw className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{syncLabel}</span>
           </p>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-md p-1.5 text-left transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/25 data-popup-open:bg-sidebar-accent"
+            className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left transition-colors outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/40 data-popup-open:bg-sidebar-accent"
             aria-label="Account menu"
           >
-            <Avatar>
+            <Avatar size="sm">
               <AvatarFallback>{initialsOf(user.name)}</AvatarFallback>
             </Avatar>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-foreground">{user.name}</span>
+            <span className="min-w-0 flex-1 leading-4">
+              <span className="block truncate text-[13px] font-medium text-foreground">{user.name}</span>
               <span className="block truncate text-xs text-muted-foreground">{user.roleName}</span>
             </span>
-            <ChevronsUpDown className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
+            <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--anchor-width) min-w-56">
             <DropdownMenuGroup>
@@ -264,15 +261,14 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
       <div className="hidden border-r border-sidebar-border bg-sidebar lg:block">
         <aside className="sticky top-0 h-screen">{nav}</aside>
       </div>
       <div className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/85 lg:hidden">
-          <Wordmark />
+        <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-border bg-card px-3 lg:hidden">
           <Sheet open={open} onOpenChange={setOpen}>
-            <SheetTrigger render={<Button variant="outline" size="icon" aria-label="Open menu" />}>
+            <SheetTrigger render={<Button variant="ghost" size="icon" aria-label="Open menu" />}>
               <Menu />
             </SheetTrigger>
             <SheetContent side="left" className="w-[264px] max-w-[85vw] gap-0 border-sidebar-border p-0 sm:max-w-[264px]">
@@ -280,16 +276,17 @@ export function AppShell({
               {nav}
             </SheetContent>
           </Sheet>
+          <Wordmark />
         </header>
-        <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto w-full max-w-[1360px] px-4 pt-4 pb-10 sm:px-6 sm:pt-6">{children}</main>
       </div>
       {signingOut ? (
         <div
           role="status"
           aria-live="polite"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-background/70 backdrop-blur-[2px] animate-in fade-in-0 duration-150"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-background/70 animate-in fade-in-0 duration-150"
         >
-          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm font-medium shadow-md">
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-[13px] font-medium shadow-md">
             <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
             Signing out…
           </div>

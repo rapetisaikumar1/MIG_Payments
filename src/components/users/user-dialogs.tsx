@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CircleAlert, KeyRound, Loader2, LogOut, ShieldAlert, Sparkles, UserPlus } from "lucide-react";
+import { CircleAlert, Loader2, LogOut, ShieldAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -268,7 +268,7 @@ export function AddUserDialog({
               />
               <PasswordRuleList value={password} id={`${uid}-rules`} />
             </div>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-muted/40 px-3 py-2.5">
+            <label className="flex cursor-pointer items-start gap-2.5">
               <Checkbox checked={mustChange} onCheckedChange={(value) => setMustChange(Boolean(value))} className="mt-0.5" />
               <span className="grid gap-0.5">
                 <span className="text-[13px] font-medium text-foreground">Require password change at next sign-in</span>
@@ -281,7 +281,6 @@ export function AddUserDialog({
                 Cancel
               </Button>
               <Button type="submit" disabled={pending || !name.trim() || !email.trim()} aria-busy={pending}>
-                {pending ? null : <UserPlus aria-hidden />}
                 <SubmitLabel pending={pending} idle="Add user" busy="Adding…" />
               </Button>
             </DialogFooter>
@@ -532,7 +531,6 @@ export function ResetPasswordDialog({
                 Cancel
               </Button>
               <Button type="submit" disabled={pending || (mode === "set" && !password)} aria-busy={pending}>
-                {pending ? null : mode === "generate" ? <Sparkles aria-hidden /> : <KeyRound aria-hidden />}
                 <SubmitLabel
                   pending={pending}
                   idle={mode === "generate" ? "Generate password" : "Set password"}

@@ -4,40 +4,41 @@ export default function Loading() {
   return (
     <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Loading…</span>
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-2.5">
-          <Skeleton className="h-3.5 w-28" />
-          <Skeleton className="h-7 w-56" />
-          <Skeleton className="h-4 w-72 max-w-full" />
+      {/* Page header: title + actions */}
+      <div className="mb-5 flex items-start justify-between gap-6">
+        <div className="space-y-2 pt-1.5">
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-3.5 w-72 max-w-full" />
         </div>
-        <Skeleton className="h-9 w-32" />
+        <Skeleton className="h-8 w-28 rounded-md" />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="rounded-lg border border-border bg-card p-4 shadow-xs">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="mt-3 h-7 w-28" />
-            <Skeleton className="mt-2.5 h-3 w-32" />
-          </div>
-        ))}
-      </div>
-      <div className="mt-8 overflow-hidden rounded-lg border border-border bg-card shadow-xs">
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <Skeleton className="h-9 w-64 max-w-full" />
-          <Skeleton className="hidden h-9 w-32 sm:block" />
-        </div>
-        <div className="border-b border-border bg-muted/60 px-4 py-2.5">
-          <Skeleton className="h-3 w-full max-w-md" />
-        </div>
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="flex items-center gap-4 border-b border-border px-4 py-3 last:border-0">
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <Skeleton className="h-4 w-40 max-w-full" />
-              <Skeleton className="h-3 w-24" />
+      {/* Summary strip */}
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="-mt-px -ml-px grid grid-cols-2 sm:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="border-t border-l border-border px-4 py-3">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-2.5 h-5 w-28" />
             </div>
-            <Skeleton className="hidden h-4 w-20 sm:block" />
-            <Skeleton className="h-4 w-16" />
-            <Skeleton className="h-5 w-16 rounded-full" />
+          ))}
+        </div>
+      </div>
+      {/* Toolbar + table */}
+      <div className="mt-8 mb-3 flex items-center gap-2">
+        <Skeleton className="h-8 w-64 max-w-full rounded-md" />
+        <Skeleton className="hidden h-8 w-32 rounded-md sm:block" />
+      </div>
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="flex h-8 items-center border-b border-border bg-muted px-4">
+          <Skeleton className="h-2.5 w-full max-w-md" />
+        </div>
+        {Array.from({ length: 8 }, (_, i) => (
+          <div key={i} className="flex h-10 items-center gap-4 border-b border-border px-4 last:border-0">
+            <Skeleton className="h-3 w-40 max-w-full" />
+            <div className="flex-1" />
+            <Skeleton className="hidden h-3 w-20 sm:block" />
+            <Skeleton className="h-3 w-16" />
+            <Skeleton className="h-4 w-14" />
           </div>
         ))}
       </div>

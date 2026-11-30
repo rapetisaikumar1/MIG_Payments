@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { Plus, ShieldCheck, Users } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { DeleteRoleButton } from "@/components/roles/delete-role-button";
@@ -18,13 +20,13 @@ export default async function RolesPage() {
   const canManageRoles = can(actor, "role:manage");
   const canViewUsers = can(actor, "user:view");
   const custom = roles.filter((role) => !role.isSystem).length;
+  const total = ALL_ACTIONS.length;
 
   return (
     <div>
       <PageHeader
-        eyebrow="Administration"
         title="Roles"
-        description="A role is a set of permissions. Each user holds one role; changing a role changes access for everyone who holds it."
+        description="Each user holds one role; changing a role changes access for everyone who holds it."
         actions={
           canManageRoles ? (
             <Link href="/roles/new" className={buttonVariants()}>
@@ -35,118 +37,131 @@ export default async function RolesPage() {
         }
       />
 
-      <p className="mb-3 text-[13px] text-muted-foreground tabular">
-        {roles.length} {roles.length === 1 ? "role" : "roles"} · {roles.length - custom} system · {custom} custom
-      </p>
-
-      {roles.length === 0 ? (
-        <EmptyState icon={ShieldCheck} title="No roles yet" />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {roles.map((role) => (
-            <RoleCard
-              key={role.id}
-              role={role}
-              canViewUsers={canViewUsers}
-              showDelete={canManageRoles}
-              deleteBlocker={roleDeleteBlocker(actor, role)}
-            />
-          ))}
-        </div>
-      )}
+      <DataTableShell
+        footer={
+          roles.length ? (
+            <span className="tabular">
+              {roles.length} {roles.length === 1 ? "role" : "roles"} · {roles.length - custom} system · {custom} custom
+            </span>
+          ) : undefined
+        }
+      >
+        {roles.length === 0 ? (
+          <EmptyState bare title="No roles yet" />
+        ) : (
+          <>
+            <ul className="divide-y divide-border md:hidden">
+              {roles.map((role) => (
+                <li key={role.id} className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <RoleName role={role} />
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {role.description || <span className="text-subtle-foreground">No description</span>}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground tabular">
+                        {role.permissions.length} of {total} permissions ·{" "}
+                        <RoleUsers role={role} canViewUsers={canViewUsers} />
+                      </p>
+                    </div>
+                    <RoleActions role={role} showDelete={canManageRoles} deleteBlocker={roleDeleteBlocker(actor, role)} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <Table className="min-w-[860px] max-md:hidden">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-64">Role</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead className="w-32 text-right">Permissions</TableHead>
+                  <TableHead className="w-24 text-right">Users</TableHead>
+                  <TableHead className="w-40">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {roles.map((role) => (
+                  <TableRow key={role.id}>
+                    <TableCell>
+                      <RoleName role={role} />
+                    </TableCell>
+                    <TableCell className="max-w-0 truncate text-muted-foreground" title={role.description || undefined}>
+                      {role.description || <span className="text-subtle-foreground">No description</span>}
+                    </TableCell>
+                    <TableCell className="text-right tabular" title={moduleSummary(role)}>
+                      {role.permissions.length}
+                      <span className="text-muted-foreground"> of {total}</span>
+                    </TableCell>
+                    <TableCell className="text-right tabular">
+                      <RoleUsers role={role} canViewUsers={canViewUsers} compact />
+                    </TableCell>
+                    <TableCell className="py-1">
+                      <RoleActions role={role} showDelete={canManageRoles} deleteBlocker={roleDeleteBlocker(actor, role)} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </>
+        )}
+      </DataTableShell>
     </div>
   );
 }
 
-function RoleCard({
+function moduleSummary(role: RoleView) {
+  const modules = PERMISSION_MODULES.filter((module) =>
+    module.actions.some((info) => role.permissions.includes(info.action)),
+  ).map((module) => module.label);
+  return modules.length ? modules.join(" · ") : "No access to any module";
+}
+
+function RoleName({ role }: { role: RoleView }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Link href={`/roles/${role.id}`} className="truncate font-medium text-foreground outline-none hover:underline focus-visible:underline">
+        {role.name}
+      </Link>
+      {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}
+      {role.isSuperAdmin ? <Badge variant="primary">Full access</Badge> : null}
+    </div>
+  );
+}
+
+function RoleUsers({ role, canViewUsers, compact = false }: { role: RoleView; canViewUsers: boolean; compact?: boolean }) {
+  const label = compact ? String(role.userCount) : `${role.userCount} ${role.userCount === 1 ? "user" : "users"}`;
+  if (canViewUsers && role.userCount > 0) {
+    return (
+      <Link
+        href={`/users?roleId=${role.id}`}
+        className="text-foreground hover:underline"
+        aria-label={`${role.userCount} ${role.userCount === 1 ? "user" : "users"} with the ${role.name} role`}
+      >
+        {label}
+      </Link>
+    );
+  }
+  return <span className={role.userCount ? undefined : "text-muted-foreground"}>{label}</span>;
+}
+
+/** Edit/View link plus Delete for custom roles (system roles can never be deleted, so it's hidden). */
+function RoleActions({
   role,
-  canViewUsers,
   showDelete,
   deleteBlocker,
 }: {
   role: RoleView;
-  canViewUsers: boolean;
   showDelete: boolean;
   deleteBlocker: string | null;
 }) {
-  const total = ALL_ACTIONS.length;
-  const share = Math.round((role.permissions.length / total) * 100);
-  const modules = PERMISSION_MODULES.filter((module) =>
-    module.actions.some((info) => role.permissions.includes(info.action)),
-  ).map((module) => module.label);
-  const usersLabel = `${role.userCount} ${role.userCount === 1 ? "user" : "users"}`;
-
   return (
-    <article className="flex min-w-0 flex-col rounded-lg border border-border bg-card shadow-xs">
-      <div className="flex-1 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="min-w-0 text-[15px] leading-snug font-semibold tracking-[-0.01em]">
-            <Link href={`/roles/${role.id}`} className="outline-none hover:underline focus-visible:underline">
-              {role.name}
-            </Link>
-          </h2>
-          <div className="flex shrink-0 gap-1.5">
-            {role.isSuperAdmin ? (
-              <Badge variant="primary">
-                <ShieldCheck aria-hidden />
-                Full access
-              </Badge>
-            ) : null}
-            {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}
-          </div>
-        </div>
-        <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">
-          {role.description || <span className="text-subtle-foreground">No description</span>}
-        </p>
-
-        <div className="mt-4">
-          <div className="flex items-baseline justify-between gap-2 text-xs">
-            <span className="text-muted-foreground">
-              <span className="font-medium text-foreground tabular">{role.permissions.length}</span> of{" "}
-              <span className="tabular">{total}</span> permissions
-            </span>
-            <span className="tabular text-subtle-foreground">{share}%</span>
-          </div>
-          <div
-            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
-            role="meter"
-            aria-label={`${role.name} permissions`}
-            aria-valuemin={0}
-            aria-valuemax={total}
-            aria-valuenow={role.permissions.length}
-          >
-            <div
-              className={role.isSuperAdmin ? "h-full rounded-full bg-primary" : "h-full rounded-full bg-primary/60"}
-              style={{ width: `${share}%` }}
-            />
-          </div>
-          <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-            {modules.length ? modules.join(" · ") : "No access to any module"}
-          </p>
-        </div>
-      </div>
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/40 px-4 py-2.5">
-        {canViewUsers && role.userCount > 0 ? (
-          <Link
-            href={`/users?roleId=${role.id}`}
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-foreground hover:underline"
-          >
-            <Users className="size-3.5 text-muted-foreground" aria-hidden />
-            {usersLabel}
-          </Link>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
-            <Users className="size-3.5" aria-hidden />
-            {usersLabel}
-          </span>
-        )}
-        <div className="flex gap-2">
-          {showDelete ? <DeleteRoleButton role={role} blocker={deleteBlocker} /> : null}
-          <Link href={`/roles/${role.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-            {role.canEdit ? "Edit" : "View"}
-          </Link>
-        </div>
-      </footer>
-    </article>
+    <div className="flex shrink-0 items-center justify-end gap-2">
+      {showDelete && !role.isSystem && !role.isSuperAdmin ? <DeleteRoleButton role={role} blocker={deleteBlocker} /> : null}
+      <Link href={`/roles/${role.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+        {role.canEdit ? "Edit" : "View"}
+      </Link>
+    </div>
   );
 }

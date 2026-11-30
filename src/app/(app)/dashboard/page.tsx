@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { CalendarClock, ChevronLeft, ChevronRight, Info, TriangleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, Info } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { QuickUpdateTable } from "@/components/quick-update-table";
@@ -38,9 +39,14 @@ export default async function DashboardPage({
   return (
     <div>
       <PageHeader
-        eyebrow="Quick update"
-        title={formatMonthLabel(requested)}
-        description="Every instalment due this month. Record a receipt here without opening each consultant."
+        title={
+          <>
+            {formatMonthLabel(requested)}
+            <Badge variant="secondary" className="tabular">
+              {rows.length}
+            </Badge>
+          </>
+        }
         actions={
           <nav aria-label="Month" className="flex items-center gap-1.5">
             <Link
@@ -63,12 +69,10 @@ export default async function DashboardPage({
           </nav>
         }
       />
-      <StatGrid className="mb-6 sm:grid-cols-3 xl:grid-cols-3">
+      <StatGrid className="mb-5">
         <StatCard
           label="Due · USD"
           value={<Money cents={totals.USD} currency="USD" />}
-          icon={CalendarClock}
-          tone="info"
           hint={
             <>
               Received <Money cents={totals.receivedUSD} currency="USD" />
@@ -78,8 +82,6 @@ export default async function DashboardPage({
         <StatCard
           label="Due · CAD"
           value={<Money cents={totals.CAD} currency="CAD" />}
-          icon={CalendarClock}
-          tone="info"
           hint={
             <>
               Received <Money cents={totals.receivedCAD} currency="CAD" />
@@ -89,13 +91,12 @@ export default async function DashboardPage({
         <StatCard
           label="Missed in this month"
           value={String(totals.missed)}
-          icon={TriangleAlert}
           tone={totals.missed ? "danger" : "default"}
           hint={`${rows.length} instalments on the list`}
         />
       </StatGrid>
       {!canRecord ? (
-        <Alert variant="info" className="mb-4">
+        <Alert variant="info" className="mb-5">
           <Info />
           <AlertDescription>You can review this month. Recording payments needs an accounts role.</AlertDescription>
         </Alert>

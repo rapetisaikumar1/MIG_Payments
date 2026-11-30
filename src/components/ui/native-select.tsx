@@ -5,7 +5,7 @@ import { controlClasses } from "@/components/ui/input"
 
 /**
  * Styled native <select>. Use it in server-rendered GET filter forms and
- * anywhere a plain form value is enough. Same height/border/focus as Input.
+ * anywhere a plain form value is enough. Same height/border/focus as Input (32px; `size="sm"` 28px).
  * `className` styles the wrapper (set widths there); `selectClassName` the element.
  */
 function NativeSelect({
@@ -25,7 +25,7 @@ function NativeSelect({
         data-size={size}
         className={cn(
           controlClasses,
-          "cursor-pointer appearance-none pr-8 pl-3 data-[size=default]:h-9 data-[size=sm]:h-8 data-[size=sm]:text-[13px] max-sm:text-base",
+          "cursor-pointer appearance-none pr-8 pl-2.5 data-[size=default]:h-8 data-[size=default]:max-sm:h-9 data-[size=sm]:h-7 data-[size=sm]:text-[13px] max-sm:text-base",
           selectClassName
         )}
         {...props}
@@ -34,7 +34,7 @@ function NativeSelect({
       </select>
       <ChevronDownIcon
         aria-hidden
-        className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-subtle-foreground"
       />
     </div>
   )

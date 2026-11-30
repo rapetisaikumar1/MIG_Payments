@@ -27,7 +27,6 @@ export default async function EditConsultantPage({ params }: { params: Promise<{
           />
         }
         title={`Edit ${consultant.name}`}
-        description="Contact details and repayment currency."
       />
       <ConsultantForm
         mode="edit"

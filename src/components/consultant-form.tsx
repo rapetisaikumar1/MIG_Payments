@@ -57,11 +57,11 @@ export function ConsultantForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl rounded-lg border border-border bg-card shadow-xs">
-      <section className="grid gap-4 p-5">
+    <form onSubmit={onSubmit} className="grid max-w-2xl gap-6">
+      <section className="grid gap-4">
         <div>
-          <h2 className="text-[15px] leading-snug font-semibold text-foreground">Contact details</h2>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">Who we contact about payments.</p>
+          <h2 className="text-sm leading-6 font-semibold text-foreground">Contact details</h2>
+          <p className="text-[13px] leading-5 text-muted-foreground">Who we contact about payments.</p>
         </div>
         <FormField label="Name" htmlFor="name">
           <Input id="name" value={name} onChange={(event) => setName(event.target.value)} required />
@@ -75,10 +75,10 @@ export function ConsultantForm({
           </FormField>
         </div>
       </section>
-      <section className="grid gap-4 border-t border-border p-5">
+      <section className="grid gap-4 border-t border-border pt-6">
         <div>
-          <h2 className="text-[15px] leading-snug font-semibold text-foreground">Repayment</h2>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">Currency and anything the team should know.</p>
+          <h2 className="text-sm leading-6 font-semibold text-foreground">Repayment</h2>
+          <p className="text-[13px] leading-5 text-muted-foreground">Currency and anything the team should know.</p>
         </div>
         <FormField
           label="Payment currency"
@@ -109,7 +109,7 @@ export function ConsultantForm({
           <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} />
         </FormField>
       </section>
-      <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/50 px-5 py-3 sm:flex-row sm:justify-end">
+      <div className="flex justify-end gap-2 border-t border-border pt-4">
         <Button type="button" variant="outline" onClick={() => router.back()}>
           Cancel
         </Button>

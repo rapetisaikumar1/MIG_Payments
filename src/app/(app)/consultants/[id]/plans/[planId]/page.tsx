@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { PlanEditor } from "@/components/plan-editor";
@@ -32,11 +32,14 @@ export default async function EditPlanPage({
             ]}
           />
         }
-        title={data.plan.label}
-        description="Adjust due dates and amounts. Accounts staff can record payments, but only managers change the schedule."
+        title={
+          <>
+            {data.plan.label}
+            <Badge variant="outline">{data.plan.currency}</Badge>
+          </>
+        }
         actions={
           <Link href={`/consultants/${id}`} className={buttonVariants({ variant: "outline" })}>
-            <ArrowLeft />
             Back to consultant
           </Link>
         }

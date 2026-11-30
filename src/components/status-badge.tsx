@@ -2,27 +2,22 @@ import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { STATUS_LABELS, type InstalmentStatus } from "@/lib/instalment-status";
 
-type Tone = "success" | "warning" | "danger" | "neutral";
+type Variant = "success" | "warning" | "danger" | "neutral" | "outline";
 
-const tones: Record<InstalmentStatus, { variant: Tone; dot: string }> = {
-  PAID: { variant: "success", dot: "bg-success" },
-  PARTIAL: { variant: "warning", dot: "bg-warning" },
-  MISSED: { variant: "danger", dot: "bg-danger" },
-  PENDING: { variant: "neutral", dot: "bg-info" },
-  WAIVED: { variant: "neutral", dot: "bg-subtle-foreground" },
+// Paid = green, Partially paid = amber, Overdue = red, Pending = gray fill,
+// Waived/Closed = quiet outline (resolved, nothing to do).
+const variants: Record<InstalmentStatus, Variant> = {
+  PAID: "success",
+  PARTIAL: "warning",
+  MISSED: "danger",
+  PENDING: "neutral",
+  WAIVED: "outline",
 };
 
-/** Instalment status pill: Paid, Pending, Partially paid, Overdue, Waived/Closed. */
+/** Instalment status badge: Paid, Pending, Partially paid, Overdue, Waived/Closed. */
 export function StatusBadge({ status, className }: { status: InstalmentStatus; className?: string }) {
-  const tone = tones[status];
   return (
-    <Badge
-      variant={tone.variant}
-      dot
-      dotClassName={tone.dot}
-      data-status={status}
-      className={cn(status === "WAIVED" && "text-muted-foreground", className)}
-    >
+    <Badge variant={variants[status]} data-status={status} className={cn(className)}>
       {STATUS_LABELS[status]}
     </Badge>
   );

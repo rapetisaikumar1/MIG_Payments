@@ -26,7 +26,7 @@ export function FormField({
     <div data-slot="form-field" className={cn("grid min-w-0 content-start gap-1.5", className)}>
       <Label htmlFor={htmlFor}>
         {label}
-        {optional ? <span className="font-normal text-subtle-foreground">Optional</span> : null}
+        {optional ? <span className="font-normal text-muted-foreground">Optional</span> : null}
       </Label>
       {children}
       {error ? (

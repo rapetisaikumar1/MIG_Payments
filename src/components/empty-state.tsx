@@ -1,8 +1,10 @@
 import { cn } from "cn";
 
 /**
- * Friendly placeholder for "nothing here yet" / "no results".
- * Standalone it renders as a dashed card; inside a card or DataTableShell pass `bare`.
+ * Compact "nothing here" message: small centred text, no illustration.
+ * Inside a DataTableShell / Card pass `bare` (no border). Standalone it gets a hairline box.
+ * `icon` is accepted for compatibility and rendered as a small 16px muted glyph only when
+ * standalone; inside tables the text stands alone.
  */
 export function EmptyState({
   icon: Icon,
@@ -23,19 +25,15 @@ export function EmptyState({
     <div
       data-slot="empty-state"
       className={cn(
-        "flex flex-col items-center justify-center px-6 py-12 text-center",
-        !bare && "rounded-lg border border-dashed border-input bg-card",
+        "flex flex-col items-center justify-center px-4 py-10 text-center",
+        !bare && "rounded-lg border border-border bg-card",
         className,
       )}
     >
-      {Icon ? (
-        <div className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
-          <Icon className="size-5" />
-        </div>
-      ) : null}
-      <p className="text-sm font-semibold text-foreground">{title}</p>
-      {description ? <p className="mt-1 max-w-sm text-[13px] leading-relaxed text-muted-foreground">{description}</p> : null}
-      {action ? <div className="mt-4 flex flex-wrap items-center justify-center gap-2">{action}</div> : null}
+      {Icon && !bare ? <Icon aria-hidden className="mb-2 size-4 text-subtle-foreground" /> : null}
+      <p className="text-[13px] leading-5 font-medium text-foreground">{title}</p>
+      {description ? <p className="mt-0.5 max-w-sm text-[13px] leading-5 text-muted-foreground">{description}</p> : null}
+      {action ? <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{action}</div> : null}
     </div>
   );
 }

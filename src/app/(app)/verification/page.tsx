@@ -1,8 +1,6 @@
 import Link from "next/link";
 import Form from "next/form";
 import type { Currency } from "@prisma/client";
-import { CircleCheck, CircleX, Hourglass, Inbox, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -19,6 +17,7 @@ import { formatDisplayDate } from "@/lib/dates";
 import { listVerificationQueue } from "@/lib/queries";
 import { allowManagerSelfVerification, can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
+import { cn } from "cn";
 
 export const metadata = { title: "Pending verification" };
 
@@ -34,72 +33,59 @@ export default async function VerificationPage({
   const queue = await listVerificationQueue({ status, currency, q: params.q });
   const selfCheck = !allowManagerSelfVerification();
 
+  // One line per payment once the list itself is at least 62rem wide (a container query, so the
+  // sidebar, scrollbars and font rendering can't push it into overlap); stacked rows below that.
+  const columns =
+    "@min-[62rem]:grid-cols-[minmax(0,1.6fr)_5.75rem_6rem_minmax(0,1fr)_minmax(0,0.8fr)_4.5rem_8.75rem_9.25rem]";
+
   return (
     <div>
       <PageHeader
-        eyebrow="Review"
         title="Pending verification"
-        description="Every receipt starts here. Confirm it after you have looked at the amount and the screenshot, or reject it with a reason."
+        description={
+          selfCheck ? (
+            "Whoever recorded a payment cannot confirm it unless their role allows confirming their own payments (Super Admin always can)."
+          ) : (
+            <span className="text-warning">
+              Self-confirmation is on. Anyone who can verify payments can confirm payments they recorded.
+            </span>
+          )
+        }
       />
-      <StatGrid className="sm:grid-cols-3 xl:grid-cols-3">
-        <StatCard
-          label="Waiting"
-          value={String(queue.counts.PENDING)}
-          icon={Hourglass}
-          tone="violet"
-          href="/verification?status=PENDING"
-          hint="Awaiting verification"
-        />
-        <StatCard
-          label="Confirmed"
-          value={String(queue.counts.CONFIRMED)}
-          icon={CircleCheck}
-          tone="success"
-          href="/verification?status=CONFIRMED"
-        />
+      <StatGrid>
+        <StatCard label="Waiting" value={String(queue.counts.PENDING)} href="/verification?status=PENDING" hint="Awaiting verification" />
+        <StatCard label="Confirmed" value={String(queue.counts.CONFIRMED)} href="/verification?status=CONFIRMED" />
         <StatCard
           label="Rejected"
           value={String(queue.counts.REJECTED)}
-          icon={CircleX}
           tone={queue.counts.REJECTED ? "danger" : "default"}
           href="/verification?status=REJECTED"
         />
       </StatGrid>
-      {selfCheck ? (
-        <Alert className="mt-4">
-          <ShieldCheck />
-          <AlertDescription>
-            Whoever recorded a payment cannot confirm it unless their role allows confirming their own payments (Super Admin
-            always can). Turn on{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs font-medium text-foreground">ALLOW_MANAGER_SELF_VERIFICATION</code> only if everyone who verifies payments should be allowed to confirm their own receipts.
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <Alert variant="warning" className="mt-4">
-          <TriangleAlert />
-          <AlertDescription className="text-foreground">
-            Self-confirmation is on. Anyone who can verify payments can confirm payments they recorded.
-          </AlertDescription>
-        </Alert>
-      )}
       <DataTableShell
-        className="mt-6"
-        title="Queue"
-        actions={<Badge variant="secondary">{queue.rows.length}</Badge>}
+        className="mt-8"
+        title={
+          <>
+            Queue
+            <Badge variant="secondary" className="tabular">
+              {queue.rows.length}
+            </Badge>
+          </>
+        }
         toolbar={
           <Form className={toolbarClasses} action="/verification">
-            <NativeSelect name="status" defaultValue={status} aria-label="Verification status" className="w-full sm:w-auto" selectClassName="w-full">
+            <SearchInput name="q" defaultValue={params.q ?? ""} placeholder="Search consultant" aria-label="Search consultant" />
+            <NativeSelect name="status" defaultValue={status} aria-label="Verification status" className="max-sm:basis-full" selectClassName="w-full">
               <option value="PENDING">Pending verification</option>
               <option value="CONFIRMED">Confirmed</option>
               <option value="REJECTED">Rejected</option>
               <option value="ALL">All reviewed states</option>
             </NativeSelect>
-            <NativeSelect name="currency" defaultValue={currency} aria-label="Currency" className="w-full sm:w-auto" selectClassName="w-full">
+            <NativeSelect name="currency" defaultValue={currency} aria-label="Currency" selectClassName="w-full">
               <option value="">USD and CAD</option>
               <option value="USD">USD</option>
               <option value="CAD">CAD</option>
             </NativeSelect>
-            <SearchInput name="q" defaultValue={params.q ?? ""} placeholder="Search consultant" aria-label="Search consultant" />
             <Button type="submit" variant="outline">
               Filter
             </Button>
@@ -109,49 +95,84 @@ export default async function VerificationPage({
         {queue.rows.length === 0 ? (
           <EmptyState
             bare
-            icon={Inbox}
             title="Nothing in this queue"
             description="Recorded payments show up here until someone who can verify payments confirms them."
           />
         ) : (
-          <ul className="divide-y divide-border">
-            {queue.rows.map((row) => {
-              const own = row.recordedById === user.id;
-              const canConfirm = can(user, "payment:verify_own") || !own || !selfCheck;
-              return (
-                <li
-                  key={row.instalmentId}
-                  className="grid gap-4 px-4 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_17rem]"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <Link href={`/consultants/${row.consultantId}`} className="font-medium text-foreground hover:underline">
-                        {row.consultantName}
-                      </Link>
-                      <StatusBadge status={row.status} />
+          <div className="@container text-[13px] leading-5">
+            <div
+              className={cn(
+                "hidden h-8 items-center gap-x-3 border-b border-border bg-muted px-4 text-xs font-medium whitespace-nowrap text-muted-foreground @min-[62rem]:grid [&>span]:truncate",
+                columns,
+              )}
+            >
+              <span>Consultant</span>
+              <span>Due</span>
+              <span className="text-right">Received</span>
+              <span>Method / Reference</span>
+              <span>Recorded by</span>
+              <span>Screenshot</span>
+              <span>Status</span>
+              <span className="text-right">Actions</span>
+            </div>
+            <ul className="divide-y divide-border">
+              {queue.rows.map((row) => {
+                const own = row.recordedById === user.id;
+                const canConfirm = can(user, "payment:verify_own") || !own || !selfCheck;
+                return (
+                  <li
+                    key={row.instalmentId}
+                    className={cn(
+                      "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-muted/40 @min-[62rem]:items-center @min-[62rem]:gap-y-2 @min-[62rem]:py-2.5",
+                      columns,
+                    )}
+                  >
+                    <div className="min-w-0 @max-[62rem]:-order-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Link
+                          href={`/consultants/${row.consultantId}`}
+                          className="truncate font-medium text-foreground hover:underline"
+                          title={`${row.phone} · ${row.email}`}
+                        >
+                          {row.consultantName}
+                        </Link>
+                        <StatusBadge status={row.status} />
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · instalment ${row.sequence}`}>
+                        {row.planLabel} <span className="text-subtle-foreground">·</span> instalment{" "}
+                        <span className="tabular">{row.sequence}</span>
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[13px] text-muted-foreground">
-                      {row.planLabel} · instalment {row.sequence} · due {formatDisplayDate(row.dueDate)}
-                    </p>
-                    <p className="truncate text-[13px] text-muted-foreground">
-                      {row.phone} · {row.email}
-                    </p>
-                    <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <UserRound aria-hidden className="size-3.5" />
-                      Recorded by {row.recordedByName || "unknown"}
-                    </p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs text-muted-foreground">Received</p>
-                    <p className="text-lg leading-tight font-semibold tracking-[-0.01em]">
-                      <Money cents={row.amountReceivedCents} currency={row.currency} />
-                    </p>
-                    <p className="mt-0.5 text-[13px] text-muted-foreground">
-                      {row.dateReceived ? `on ${formatDisplayDate(row.dateReceived)}` : "No date received"}
-                      {row.method ? ` · ${row.method}` : ""}
-                      {row.reference ? ` · ${row.reference}` : ""}
-                    </p>
-                    <div className="mt-2">
+                    <div className="text-muted-foreground tabular @min-[62rem]:text-foreground">
+                      <span className="@min-[62rem]:hidden">Due </span>
+                      {formatDisplayDate(row.dueDate)}
+                    </div>
+                    <div className="text-right @max-[62rem]:-order-1">
+                      <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium" />
+                      <p className="text-xs text-muted-foreground tabular">
+                        {row.dateReceived ? formatDisplayDate(row.dateReceived) : "No date received"}
+                      </p>
+                    </div>
+                    <div className="min-w-0 @max-[62rem]:text-right">
+                      <p className="truncate">{row.method ?? <span className="text-subtle-foreground">—</span>}</p>
+                      {row.reference ? (
+                        <p className="truncate text-xs text-muted-foreground" title={row.reference}>
+                          {row.reference}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 truncate text-muted-foreground @min-[62rem]:text-foreground">
+                      <span className="@min-[62rem]:hidden">Recorded by </span>
+                      {row.recordedByName || "unknown"}
+                    </div>
+                    <div className="@max-[62rem]:flex @max-[62rem]:justify-end [&_button]:size-8">
+                      {row.proofs.length ? (
+                        <ProofGallery proofs={row.proofs} />
+                      ) : (
+                        <span className="text-subtle-foreground @max-[62rem]:hidden">—</span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
                       <VerificationBadge
                         status={row.verificationStatus}
                         verifier={row.verifiedByName}
@@ -159,10 +180,6 @@ export default async function VerificationPage({
                         reason={row.rejectionReason}
                       />
                     </div>
-                    <p className="mt-3 mb-1 text-xs text-muted-foreground">Screenshot</p>
-                    <ProofGallery proofs={row.proofs} />
-                  </div>
-                  <div className="md:col-span-2 xl:col-span-1">
                     {row.verificationStatus === "PENDING" || row.verificationStatus === "REJECTED" ? (
                       <VerificationActions
                         instalmentId={row.instalmentId}
@@ -174,16 +191,13 @@ export default async function VerificationPage({
                         }
                       />
                     ) : (
-                      <p className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                        <CircleCheck aria-hidden className="size-4 text-success" />
-                        Already confirmed.
-                      </p>
+                      <p className="text-right text-xs text-muted-foreground">Already confirmed.</p>
                     )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </DataTableShell>
     </div>

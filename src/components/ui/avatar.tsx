@@ -13,7 +13,7 @@ function Avatar({
       data-slot="avatar"
       data-size={size}
       className={cn(
-        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-soft align-middle text-primary select-none data-[size=default]:size-8 data-[size=default]:text-xs data-[size=lg]:size-10 data-[size=lg]:text-sm data-[size=sm]:size-6 data-[size=sm]:text-[10px]",
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-neutral-soft align-middle text-neutral select-none data-[size=default]:size-7 data-[size=default]:text-[11px] data-[size=lg]:size-9 data-[size=lg]:text-[13px] data-[size=sm]:size-6 data-[size=sm]:text-[10px]",
         className
       )}
       {...props}
@@ -35,7 +35,7 @@ function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props)
   return (
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
-      className={cn("flex size-full items-center justify-center font-semibold tracking-wide uppercase", className)}
+      className={cn("flex size-full items-center justify-center font-semibold uppercase", className)}
       {...props}
     />
   )

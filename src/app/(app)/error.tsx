@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { RotateCw, TriangleAlert } from "lucide-react";
+import { RotateCw } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 export default function AppError({
@@ -17,26 +17,23 @@ export default function AppError({
   }, [error]);
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center py-10">
-      <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center shadow-xs sm:p-8">
-        <div className="mx-auto mb-4 flex size-10 items-center justify-center rounded-lg bg-danger-soft text-danger">
-          <TriangleAlert className="size-5" />
-        </div>
-        <h1 className="text-lg font-semibold tracking-[-0.01em] text-foreground">Something went wrong</h1>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+    <div className="flex min-h-[50vh] items-center justify-center py-10">
+      <div className="w-full max-w-md">
+        <h1 className="text-[15px] leading-6 font-semibold text-foreground">Something went wrong</h1>
+        <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
           This page could not be loaded. Your data is safe — try again, and if it keeps happening let an admin know.
         </p>
         {error.digest ? (
-          <p className="mt-3 font-mono text-xs text-subtle-foreground">Reference: {error.digest}</p>
+          <p className="mt-2 font-mono text-xs text-muted-foreground">Reference: {error.digest}</p>
         ) : null}
-        <div className="mt-6 flex flex-col-reverse justify-center gap-2 sm:flex-row">
-          <Link href="/" className={buttonVariants({ variant: "outline" })}>
-            Back to overview
-          </Link>
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => reset()}>
             <RotateCw />
             Try again
           </Button>
+          <Link href="/" className={buttonVariants({ variant: "outline" })}>
+            Back to overview
+          </Link>
         </div>
       </div>
     </div>

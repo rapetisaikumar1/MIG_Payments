@@ -1,17 +1,16 @@
 import Link from "next/link";
 import Form from "next/form";
-import { Download, SearchX } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Download } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DataTableShell, SearchInput } from "@/components/data-table-shell";
+import { DataTableShell, SearchInput, ToolbarGroup, ToolbarRangeSeparator, toolbarClasses } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
-import { FormField } from "@/components/form-field";
 import { LinkTabs } from "@/components/link-tabs";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate } from "@/lib/dates";
@@ -20,7 +19,6 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/report-filters";
 import { runReport } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
-import { cn } from "cn";
 
 export const metadata = { title: "Reports" };
 
@@ -60,7 +58,6 @@ export default async function ReportsPage({
   return (
     <div>
       <PageHeader
-        eyebrow="Ledger"
         title={
           filters.view === "missed"
             ? "Missed and overdue"
@@ -84,88 +81,60 @@ export default async function ReportsPage({
         label="Report views"
         active={filters.view}
         items={VIEWS.map((view) => ({ id: view.id, label: view.label, href: viewHref(view.id) }))}
-        className="mb-6"
+        className="mb-5"
       />
-      <div className={cn("grid gap-3", currencies.length > 1 && "lg:grid-cols-2")}>
+      <div className="grid gap-2">
         {currencies.map((currency) => {
           const bucket = report.totals[currency];
           return (
-            <article key={currency} className="overflow-hidden rounded-lg border border-border bg-card shadow-xs">
-              <div className="flex items-start justify-between gap-3 px-4 pt-4">
-                <div>
-                  <p className="text-[13px] font-medium text-muted-foreground">Received · {currency} only</p>
-                  <p className="mt-1 text-2xl leading-tight font-semibold tracking-[-0.02em]">
-                    <Money cents={bucket.receivedCents} currency={currency} />
-                  </p>
-                </div>
-                <Badge variant="secondary" className="tabular">
-                  {bucket.count} {bucket.count === 1 ? "row" : "rows"}
-                </Badge>
-              </div>
-              <dl
-                className={cn(
-                  "mt-4 grid grid-cols-2 gap-px border-t border-border bg-border",
-                  currencies.length > 1 ? "sm:grid-cols-3 2xl:grid-cols-5" : "sm:grid-cols-5",
-                )}
-              >
-                <Metric label="Due">
-                  <Money cents={bucket.dueCents} currency={currency} />
-                </Metric>
-                <Metric label="Outstanding" tone={bucket.outstandingCents ? "danger" : undefined}>
-                  <Money cents={bucket.outstandingCents} currency={currency} />
-                </Metric>
-                <Metric label="Confirmed" tone="success">
-                  <Money cents={bucket.confirmedCents} currency={currency} />
-                </Metric>
-                <Metric label="Unverified" tone={bucket.unverifiedCents ? "violet" : undefined}>
-                  <Money cents={bucket.unverifiedCents} currency={currency} />
-                </Metric>
-                <Metric label="Written off" className={currencies.length > 1 ? "sm:max-2xl:col-span-2" : undefined}>
-                  <Money cents={bucket.writtenOffCents} currency={currency} />
-                </Metric>
-              </dl>
-            </article>
+            <StatGrid key={currency} columns={6}>
+              <StatCard
+                label={`Received · ${currency}`}
+                value={<Money cents={bucket.receivedCents} currency={currency} />}
+                hint={`${bucket.count} ${bucket.count === 1 ? "row" : "rows"}`}
+              />
+              <StatCard label="Due" value={<Money cents={bucket.dueCents} currency={currency} />} />
+              <StatCard
+                label="Outstanding"
+                value={<Money cents={bucket.outstandingCents} currency={currency} />}
+                tone={bucket.outstandingCents ? "danger" : "default"}
+              />
+              <StatCard label="Confirmed" value={<Money cents={bucket.confirmedCents} currency={currency} />} />
+              <StatCard label="Unverified" value={<Money cents={bucket.unverifiedCents} currency={currency} />} />
+              <StatCard label="Written off" value={<Money cents={bucket.writtenOffCents} currency={currency} />} />
+            </StatGrid>
           );
         })}
       </div>
       <DataTableShell
-        className="mt-6"
+        className="mt-5"
         toolbar={
-          <Form className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.5fr)_auto] lg:items-end" action="/reports">
+          <Form className={toolbarClasses} action="/reports">
             <input type="hidden" name="view" value={filters.view} />
-            <FormField label="From" htmlFor="report-from">
-              <Input id="report-from" type="date" name="from" defaultValue={filters.from ?? ""} />
-            </FormField>
-            <FormField label="To" htmlFor="report-to">
-              <Input id="report-to" type="date" name="to" defaultValue={filters.to ?? ""} />
-            </FormField>
-            <FormField className="max-sm:col-span-2" label="Date field" htmlFor="report-basis">
-              <NativeSelect id="report-basis" name="basis" defaultValue={filters.basis} className="w-full" selectClassName="w-full">
-                <option value="received">Date received</option>
-                <option value="due">Due date</option>
-              </NativeSelect>
-            </FormField>
-            <FormField className="max-sm:col-span-2" label="Status" htmlFor="report-status">
-              <NativeSelect id="report-status" name="status" defaultValue={filters.status ?? ""} className="w-full" selectClassName="w-full">
-                <option value="">Any</option>
-                <option value="PAID">{STATUS_LABELS.PAID}</option>
-                <option value="PARTIAL">{STATUS_LABELS.PARTIAL}</option>
-                <option value="MISSED">{STATUS_LABELS.MISSED}</option>
-                <option value="PENDING">{STATUS_LABELS.PENDING}</option>
-                <option value="WAIVED">{STATUS_LABELS.WAIVED}</option>
-              </NativeSelect>
-            </FormField>
-            <FormField className="max-sm:col-span-2" label="Currency" htmlFor="report-currency">
-              <NativeSelect id="report-currency" name="currency" defaultValue={filters.currency ?? ""} className="w-full" selectClassName="w-full">
-                <option value="">USD and CAD</option>
-                <option value="USD">USD</option>
-                <option value="CAD">CAD</option>
-              </NativeSelect>
-            </FormField>
-            <FormField className="max-sm:col-span-2" label="Consultant" htmlFor="report-q">
-              <SearchInput id="report-q" name="q" defaultValue={filters.q ?? ""} placeholder="Name, phone, email" wrapperClassName="sm:w-full" />
-            </FormField>
-            <Button type="submit" variant="outline" className="col-span-2 lg:col-span-1">
+            <NativeSelect id="report-basis" name="basis" defaultValue={filters.basis} aria-label="Date field" selectClassName="w-full">
+              <option value="received">Date received</option>
+              <option value="due">Due date</option>
+            </NativeSelect>
+            <ToolbarGroup full>
+              <Input id="report-from" type="date" name="from" defaultValue={filters.from ?? ""} aria-label="From" className="tabular sm:w-[8.5rem]" />
+              <ToolbarRangeSeparator />
+              <Input id="report-to" type="date" name="to" defaultValue={filters.to ?? ""} aria-label="To" className="tabular sm:w-[8.5rem]" />
+            </ToolbarGroup>
+            <NativeSelect id="report-status" name="status" defaultValue={filters.status ?? ""} aria-label="Status" selectClassName="w-full">
+              <option value="">Any status</option>
+              <option value="PAID">{STATUS_LABELS.PAID}</option>
+              <option value="PARTIAL">{STATUS_LABELS.PARTIAL}</option>
+              <option value="MISSED">{STATUS_LABELS.MISSED}</option>
+              <option value="PENDING">{STATUS_LABELS.PENDING}</option>
+              <option value="WAIVED">{STATUS_LABELS.WAIVED}</option>
+            </NativeSelect>
+            <NativeSelect id="report-currency" name="currency" defaultValue={filters.currency ?? ""} aria-label="Currency" selectClassName="w-full">
+              <option value="">USD and CAD</option>
+              <option value="USD">USD</option>
+              <option value="CAD">CAD</option>
+            </NativeSelect>
+            <SearchInput id="report-q" name="q" defaultValue={filters.q ?? ""} placeholder="Name, phone, email" aria-label="Consultant" wrapperClassName="sm:w-auto sm:min-w-44 sm:max-w-64 sm:flex-1" />
+            <Button type="submit" variant="outline">
               Filter
             </Button>
           </Form>
@@ -188,12 +157,50 @@ export default async function ReportsPage({
         {report.rows.length === 0 ? (
           <EmptyState
             bare
-            icon={SearchX}
             title="Nothing in this filter"
             description="Widen the dates, or switch between received and missed."
           />
         ) : (
-          <Table>
+          <>
+          <ul className="divide-y divide-border md:hidden">
+            {report.rows.map((row) => (
+              <li key={row.instalmentId} className="grid grid-cols-1 gap-1.5 px-4 py-3 text-[13px]">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link href={`/consultants/${row.consultantId}`} className="font-medium hover:underline">
+                      {row.consultantName}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {row.planLabel} <span className="text-subtle-foreground">·</span> <span className="tabular">#{row.sequence}</span>
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium" />
+                    <p className="text-xs text-muted-foreground tabular">
+                      of <Money cents={row.amountDueCents} currency={row.currency} />
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground tabular">
+                  Due {formatDisplayDate(row.dueDate)}
+                  {row.dateReceived ? ` · Received ${formatDisplayDate(row.dateReceived)}` : ""}
+                  {row.method ? ` · ${row.method}` : ""}
+                </p>
+                <div className="flex flex-wrap items-start gap-1.5">
+                  <StatusBadge status={row.status} />
+                  {row.verificationStatus === "NONE" ? null : (
+                    <VerificationBadge
+                      status={row.verificationStatus}
+                      verifier={row.verifiedByName}
+                      verifiedAt={row.verifiedAt}
+                      reason={row.rejectionReason}
+                    />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <Table className="max-md:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Consultant</TableHead>
@@ -206,8 +213,8 @@ export default async function ReportsPage({
             </TableHeader>
             <TableBody>
               {report.rows.map((row) => (
-                <TableRow key={row.instalmentId} className="align-top">
-                  <TableCell className="max-w-52 min-w-40 whitespace-normal">
+                <TableRow key={row.instalmentId}>
+                  <TableCell className="max-w-60 min-w-40">
                     <Link href={`/consultants/${row.consultantId}`} className="font-medium hover:underline">
                       {row.consultantName}
                     </Link>
@@ -215,9 +222,11 @@ export default async function ReportsPage({
                       {row.phone} · {row.email}
                     </p>
                   </TableCell>
-                  <TableCell className="max-w-44 min-w-36 whitespace-normal">
-                    <span className="text-[13px]">{row.planLabel}</span>
-                    <span className="block text-xs text-muted-foreground">#{row.sequence}</span>
+                  <TableCell className="max-w-56 min-w-36">
+                    <span className="block truncate" title={`${row.planLabel} · #${row.sequence}`}>
+                      {row.planLabel}
+                    </span>
+                    <span className="block text-xs text-muted-foreground tabular">#{row.sequence}</span>
                   </TableCell>
                   <TableCell className="text-right tabular">
                     <Money cents={row.amountDueCents} currency={row.currency} />
@@ -233,7 +242,7 @@ export default async function ReportsPage({
                   <TableCell>
                     <StatusBadge status={row.status} />
                   </TableCell>
-                  <TableCell className="whitespace-normal">
+                  <TableCell className="min-w-40">
                     {row.verificationStatus === "NONE" ? (
                       <span className="text-subtle-foreground">—</span>
                     ) : (
@@ -249,38 +258,9 @@ export default async function ReportsPage({
               ))}
             </TableBody>
           </Table>
+          </>
         )}
       </DataTableShell>
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  tone,
-  className,
-  children,
-}: {
-  label: string;
-  tone?: "success" | "danger" | "violet";
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={cn("bg-card px-4 py-3 max-sm:last:col-span-2", className)}>
-      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {tone ? (
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 rounded-full",
-              tone === "success" ? "bg-success" : tone === "danger" ? "bg-danger" : "bg-violet",
-            )}
-          />
-        ) : null}
-        {label}
-      </dt>
-      <dd className="mt-0.5 text-sm font-medium tabular">{children}</dd>
     </div>
   );
 }

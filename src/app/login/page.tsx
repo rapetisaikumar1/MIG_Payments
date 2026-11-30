@@ -5,7 +5,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export const metadata = { title: "Sign in" };
 
-
 export default async function LoginPage({
   searchParams,
 }: {
@@ -18,27 +17,27 @@ export default async function LoginPage({
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:py-16">
-        <div className="w-full max-w-[400px]">
-          <div className="mb-6 flex flex-col items-center text-center">
+      <main className="flex flex-1 justify-center px-4 pt-[12vh] pb-10 max-sm:pt-12">
+        <div className="w-full max-w-[380px]">
+          <p className="mb-5 flex items-center gap-2">
             <span
               aria-hidden
-              className="flex size-10 items-center justify-center rounded-lg bg-primary text-base font-bold tracking-tight text-primary-foreground shadow-sm"
+              className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground"
             >
               M
             </span>
-            <p className="mt-3 text-sm font-semibold tracking-[-0.01em] text-foreground">
-              MiG <span className="font-medium text-muted-foreground">Payments</span>
-            </p>
-          </div>
+            <span className="text-[13px] font-semibold text-foreground">
+              MiG <span className="font-normal text-muted-foreground">Payments</span>
+            </span>
+          </p>
 
-          <div className="rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8">
-            <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Sign in to MiG Payments</h1>
-            <p className="mt-1.5 mb-6 text-[13px] leading-relaxed text-muted-foreground">
+          <div className="rounded-lg border border-border bg-card p-6">
+            <h1 className="text-lg leading-7 font-semibold tracking-[-0.012em] text-foreground">Sign in to MiG Payments</h1>
+            <p className="mt-1 mb-5 text-[13px] leading-5 text-muted-foreground">
               Accounts staff only. Ask an admin if you need an account — there is no public sign-up.
             </p>
             {expired ? (
-              <Alert variant="info" className="mb-5">
+              <Alert variant="info" className="mb-4">
                 <Clock />
                 <AlertDescription className="text-foreground">Your session ended. Sign in again to continue.</AlertDescription>
               </Alert>
@@ -47,24 +46,21 @@ export default async function LoginPage({
           </div>
 
           {showDemo ? (
-            <div className="mt-4 rounded-lg border border-dashed border-input bg-card/70 p-4 text-[13px]">
+            <div className="mt-6 px-1 text-xs leading-5 text-muted-foreground">
               <p className="font-medium text-foreground">Seeded demo sign-in</p>
-              <ul className="mt-2 space-y-1 text-muted-foreground">
+              <ul className="mt-1">
                 <li>Admin · admin@mig.example · Admin12345!</li>
                 <li>Accounts Manager · manager@mig.example · MigDemo123!</li>
                 <li>Accounts Staff · staff@mig.example · MigDemo123!</li>
                 <li>Viewer · viewer@mig.example · MigDemo123!</li>
               </ul>
-              <p className="mt-2 text-xs text-subtle-foreground">
+              <p className="mt-1.5">
                 These accounts exist after `npm run db:seed`. Hide this panel with SHOW_DEMO_HINTS=false.
               </p>
             </div>
           ) : null}
         </div>
       </main>
-      <footer className="px-4 pb-6 text-center text-xs text-subtle-foreground">
-        Staffing and consulting · accounts workspace
-      </footer>
     </div>
   );
 }

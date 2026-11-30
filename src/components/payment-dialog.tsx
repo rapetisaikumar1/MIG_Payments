@@ -126,12 +126,12 @@ export function PaymentDialog({
               Instalment {instalment.sequence} · {consultantName}
             </DialogTitle>
             <DialogDescription>
-              Due {formatDisplayDate(instalment.dueDate)}. Amount due{" "}
+              Due <span className="tabular">{formatDisplayDate(instalment.dueDate)}</span>. Amount due{" "}
               <span className="tabular font-medium text-foreground">{formatMoney(instalment.amountDueCents, currency)}</span>.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4">
               <FormField label={`Amount received (${currency})`} htmlFor={`amount-${instalment.id}`}>
                 <Input
                   id={`amount-${instalment.id}`}
@@ -190,35 +190,39 @@ export function PaymentDialog({
                 onRemovePending={(index) => setFiles((current) => current.filter((_, item) => item !== index))}
               />
             </FormField>
-            <div className="grid gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-[13px]">
+            <dl className="divide-y divide-border rounded-md border border-border bg-muted/40 text-[13px] leading-5">
               {instalment.verificationStatus !== "NONE" ? (
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <span className="text-muted-foreground">Verification</span>
-                  <div className="text-right [&>span]:items-end">
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 py-2">
+                  <dt className="text-muted-foreground">Verification</dt>
+                  <dd className="text-right [&>span]:items-end">
                     <VerificationBadge
                       status={instalment.verificationStatus}
                       verifier={instalment.verifiedByName}
                       verifiedAt={instalment.verifiedAt}
                       reason={instalment.rejectionReason}
                     />
-                  </div>
+                  </dd>
                 </div>
               ) : null}
               {previewStatus ? (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-muted-foreground">Status after save</span>
-                  <StatusBadge status={previewStatus} />
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2">
+                  <dt className="text-muted-foreground">Status after save</dt>
+                  <dd>
+                    <StatusBadge status={previewStatus} />
+                  </dd>
                 </div>
               ) : (
-                <p className="flex items-center gap-1.5 text-danger" role="alert">
-                  <CircleAlert aria-hidden className="size-3.5 shrink-0" />
-                  Enter an amount with up to two decimal places.
-                </p>
+                <div className="px-3 py-2">
+                  <p className="flex items-center gap-1.5 text-danger" role="alert">
+                    <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+                    Enter an amount with up to two decimal places.
+                  </p>
+                </div>
               )}
-            </div>
+            </dl>
             {error ? (
               <p
-                className="rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
+                className="rounded-md border border-danger/15 bg-danger-soft px-3 py-2 text-[13px] text-danger"
                 role="alert"
               >
                 {error}

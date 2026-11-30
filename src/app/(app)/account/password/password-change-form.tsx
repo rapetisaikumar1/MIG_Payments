@@ -44,8 +44,8 @@ export function PasswordChangeForm({ homePath, required }: { homePath: string; r
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate className="rounded-lg border border-border bg-card shadow-xs">
-      <div className="grid gap-4 p-5">
+    <form onSubmit={onSubmit} noValidate>
+      <div className="grid gap-4">
         <FormField label="Current password" htmlFor={`${uid}-current`} hint={required ? "The password you just signed in with." : undefined}>
           <PasswordInput
             id={`${uid}-current`}
@@ -86,7 +86,7 @@ export function PasswordChangeForm({ homePath, required }: { homePath: string; r
         </FormField>
         <FormError message={error} />
       </div>
-      <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/50 px-5 py-3 sm:flex-row sm:justify-end">
+      <div className="mt-6 flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
         {required ? null : (
           <Button type="button" variant="outline" onClick={() => router.push(homePath)} disabled={pending}>
             Cancel

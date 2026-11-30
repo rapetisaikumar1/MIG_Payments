@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Currency, PlanStatus, VerificationStatus } from "@prisma/client";
 import { toast } from "sonner";
-import { CalendarCheck, Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,9 +15,9 @@ import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { ProofGallery, ProofPicker, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
-import { VerificationBadge } from "@/components/verification-badge";
+import { VERIFICATION_LABELS } from "@/components/verification-badge";
 import { send, uploadProofFiles } from "@/lib/client-api";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, formatTimestamp } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
 import { centsToInput } from "@/lib/money";
 import { PAYMENT_METHODS } from "@/lib/validators";
@@ -51,29 +50,29 @@ export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canR
   if (!rows.length) {
     return (
       <EmptyState
-        icon={CalendarCheck}
         title="Nothing due this month"
         description="Choose another month, or create a plan when a consultant lands a role."
       />
     );
   }
 
+  // Layout follows the width of the list itself (container query), not the viewport, so the sidebar,
+  // a scrollbar, a long file count or a different font can't push the table into overflow:
+  //   ≥ 58rem  table; each editable row holds two stacked 28px controls per column (~78px rows)
+  //   < 58rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
-    <DataTableShell
-      title="Instalments"
-      description={canRecord ? "Enter what was received, attach a screenshot, then save or mark paid." : undefined}
-      actions={<Badge variant="secondary">{rows.length}</Badge>}
-    >
-      <div className="hidden xl:block">
+    <DataTableShell>
+      <div className="@container">
+      <div className="hidden @min-[58rem]:block">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="min-w-44">Consultant</TableHead>
-              <TableHead className="text-right tabular">Amount due</TableHead>
+              <TableHead>Consultant</TableHead>
+              <TableHead className="text-right">Amount due</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className={canRecord ? undefined : "text-right"}>Received</TableHead>
+              <TableHead>Received</TableHead>
               <TableHead>Method / Reference</TableHead>
-              {canRecord ? <TableHead>Update</TableHead> : null}
+              {canRecord ? <TableHead className="text-right">Update</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -83,12 +82,27 @@ export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canR
           </TableBody>
         </Table>
       </div>
-      <ul className="divide-y divide-border xl:hidden">
+      <ul className="divide-y divide-border @min-[58rem]:hidden">
         {rows.map((row) => (
           <QuickRow key={row.instalmentId} row={row} canRecord={canRecord} today={today} stacked />
         ))}
       </ul>
+      </div>
     </DataTableShell>
+  );
+}
+
+const verificationVariant = { PENDING: "violet", CONFIRMED: "success", REJECTED: "danger" } as const;
+
+/** One-line verification state for dense rows; who/when/why moves to the tooltip (reason also shown inline when rejected). */
+function VerificationTag({ row }: { row: Row }) {
+  if (row.verificationStatus === "NONE") return null;
+  const who = row.verifiedByName && row.verifiedAt ? `${row.verifiedByName} · ${formatTimestamp(new Date(row.verifiedAt))}` : null;
+  const title = [who, row.verificationStatus === "REJECTED" ? row.rejectionReason : null].filter(Boolean).join(" — ") || undefined;
+  return (
+    <Badge variant={verificationVariant[row.verificationStatus]} data-verification={row.verificationStatus} title={title}>
+      {VERIFICATION_LABELS[row.verificationStatus]}
+    </Badge>
   );
 }
 
@@ -126,34 +140,35 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
     }
   }
 
-  const identity = (
-    <div className="min-w-0">
-      <Link href={`/consultants/${row.consultantId}`} className="font-medium text-foreground hover:underline">
-        {row.consultantName}
-      </Link>
-      <p className="text-xs text-muted-foreground">
-        {row.planLabel} · #{row.sequence}
-      </p>
-      <p className="truncate text-xs text-muted-foreground">
-        {row.phone} · {row.email}
-      </p>
-      {row.verificationStatus !== "NONE" ? (
-        <div className="mt-1.5">
-          <VerificationBadge
-            status={row.verificationStatus}
-            verifier={row.verifiedByName}
-            verifiedAt={row.verifiedAt}
-            reason={row.rejectionReason}
-          />
-        </div>
-      ) : null}
-      {row.proofs.length ? (
-        <div className="mt-2">
-          <ProofGallery proofs={row.proofs} />
-        </div>
-      ) : null}
-    </div>
+  const nameLink = (
+    <Link
+      href={`/consultants/${row.consultantId}`}
+      className="font-medium text-foreground hover:underline"
+      title={`${row.phone} · ${row.email}`}
+    >
+      {row.consultantName}
+    </Link>
   );
+
+  const planLine = (
+    <>
+      {row.planLabel} <span className="text-subtle-foreground">·</span> <span className="tabular">#{row.sequence}</span>
+    </>
+  );
+
+  const rejection =
+    row.verificationStatus === "REJECTED" && row.rejectionReason ? (
+      <p className="truncate text-xs text-danger" title={row.rejectionReason}>
+        {row.rejectionReason}
+      </p>
+    ) : null;
+
+  // Existing proofs as small thumbnails (the gallery's 36px tiles are scaled down to fit a dense row).
+  const proofs = row.proofs.length ? (
+    <div className="[&_button]:size-7">
+      <ProofGallery proofs={row.proofs} />
+    </div>
+  ) : null;
 
   const picker = (
     <ProofPicker
@@ -165,92 +180,98 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
     />
   );
 
-  const actions = (
-    <div className="flex gap-2">
-      <Button size="sm" disabled={pending} onClick={() => save(false)}>
+  const saveButtons = (
+    <>
+      <Button size="sm" variant="outline" disabled={pending} onClick={() => save(false)}>
         {pending ? "Saving…" : "Save"}
       </Button>
       <Button size="sm" variant="outline" disabled={pending} onClick={() => save(true)}>
-        <Check aria-hidden data-icon="inline-start" />
         Mark paid
       </Button>
-    </div>
+    </>
   );
 
   if (stacked) {
     return (
-      <li className="px-4 py-4" data-status={row.status}>
+      <li className="grid grid-cols-1 gap-3 px-4 py-3" data-status={row.status}>
         <div className="flex items-start justify-between gap-3">
-          {identity}
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge status={row.status} />
-            {closedLabel ? <span className="text-xs text-muted-foreground">{closedLabel}</span> : null}
+          <div className="min-w-0 text-[13px]">
+            {nameLink}
+            <p className="truncate text-xs text-muted-foreground">{planLine}</p>
+          </div>
+          <div className="shrink-0 text-right text-[13px]">
+            <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />
+            <p className="text-xs text-muted-foreground tabular">Due {formatDisplayDate(row.dueDate)}</p>
           </div>
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-3 rounded-md bg-muted/60 px-3 py-2.5 text-[13px]">
-          <div>
-            <dt className="text-xs text-muted-foreground">Due</dt>
-            <dd className="tabular">{formatDisplayDate(row.dueDate)}</dd>
-          </div>
-          <div className="text-right">
-            <dt className="text-xs text-muted-foreground">Amount due</dt>
-            <dd className="font-medium">
-              <Money cents={row.amountDueCents} currency={row.currency} />
-            </dd>
-          </div>
-        </dl>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge status={row.status} />
+          <VerificationTag row={row} />
+          {closedLabel ? <span className="text-xs text-muted-foreground">{closedLabel}</span> : null}
+          {proofs ? <div className="ml-auto">{proofs}</div> : null}
+        </div>
+        {rejection}
         {locked ? (
-          <p className="mt-3 text-[13px] text-muted-foreground">
+          <p className="text-[13px] text-muted-foreground">
             {row.planStatus === "CANCELLED" ? "Plan cancelled." : row.planStatus === "CLOSED_EARLY" ? "Plan closed early." : "Read only."} Received{" "}
             <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium text-foreground" />
-            {row.dateReceived ? ` · ${formatDisplayDate(row.dateReceived)}` : ""}
+            {row.dateReceived ? <span className="tabular"> · {formatDisplayDate(row.dateReceived)}</span> : ""}
             {row.method ? ` · ${row.method}` : ""}
           </p>
         ) : (
-          <div className="mt-3 grid gap-3">
-            <div className="grid gap-2 min-[420px]:grid-cols-2">
+          <>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-4">
               <Input inputMode="decimal" aria-label="Amount received" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount received" className="tabular" />
-              <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} />
+              <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} className="tabular" />
               <MethodSelect value={method} onChange={setMethod} className="w-full" />
               <Input aria-label="Reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
             </div>
-            {picker}
-            {actions}
-          </div>
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="min-w-0">{picker}</div>
+              <div className="ml-auto flex gap-2">{saveButtons}</div>
+            </div>
+          </>
         )}
       </li>
     );
   }
 
   return (
-    <TableRow className="align-top" data-status={row.status}>
-      <TableCell className="max-w-56 min-w-44 whitespace-normal">{identity}</TableCell>
-      <TableCell className="text-right tabular">
-        <p className="font-medium">
-          <Money cents={row.amountDueCents} currency={row.currency} />
+    <TableRow data-status={row.status}>
+      <TableCell className="max-w-0 min-w-40">
+        <div className="truncate">{nameLink}</div>
+        <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
+          {planLine}
         </p>
-        <p className="text-xs text-muted-foreground">Due {formatDisplayDate(row.dueDate)}</p>
       </TableCell>
-      <TableCell>
-        <StatusBadge status={row.status} />
-        {closedLabel ? <p className="mt-1 text-xs text-muted-foreground">{closedLabel}</p> : null}
+      <TableCell className="w-px text-right">
+        <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />
+        <p className="text-xs text-muted-foreground tabular">{formatDisplayDate(row.dueDate)}</p>
       </TableCell>
-      <TableCell className={canRecord ? undefined : "text-right"}>
+      <TableCell className="w-px">
+        <div className="flex flex-col items-start gap-1">
+          <StatusBadge status={row.status} />
+          <VerificationTag row={row} />
+          {/* Without an Update column, proofs sit with the status. */}
+          {canRecord ? null : proofs}
+        </div>
+        {closedLabel ? <p className="text-xs text-muted-foreground">{closedLabel}</p> : null}
+        {rejection}
+      </TableCell>
+      <TableCell className="w-px">
         {locked ? (
           <>
-            <p className="font-medium tabular">
-              <Money cents={row.amountReceivedCents} currency={row.currency} />
-            </p>
+            <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium" />
             <p className="text-xs text-muted-foreground tabular">{row.dateReceived ? formatDisplayDate(row.dateReceived) : "—"}</p>
           </>
         ) : (
-          <div className="grid w-36 gap-1.5">
-            <Input className="h-8 text-right tabular" inputMode="decimal" aria-label={`Amount received for ${row.consultantName}`} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
-            <Input className="h-8" type="date" aria-label={`Date received for ${row.consultantName}`} value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} />
+          <div className="grid w-32 gap-1.5">
+            <Input className="h-7 text-right text-[13px] tabular" inputMode="decimal" aria-label={`Amount received for ${row.consultantName}`} value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" />
+            <Input className="h-7 text-[13px] tabular" type="date" aria-label={`Date received for ${row.consultantName}`} value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} />
           </div>
         )}
       </TableCell>
-      <TableCell>
+      <TableCell className="w-px">
         {locked ? (
           <>
             <p>{row.method ?? "—"}</p>
@@ -259,16 +280,21 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
         ) : (
           <div className="grid w-32 gap-1.5">
             <MethodSelect size="sm" value={method} onChange={setMethod} className="w-full" />
-            <Input className="h-8" aria-label={`Reference for ${row.consultantName}`} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
+            <Input className="h-7 text-[13px]" aria-label={`Reference for ${row.consultantName}`} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
           </div>
         )}
       </TableCell>
       {canRecord ? (
-        <TableCell className="whitespace-normal">
-          {locked ? null : (
-            <div className="flex w-40 flex-col gap-2">
-              {picker}
-              {actions}
+        <TableCell className="w-px">
+          {locked ? (
+            proofs ? <div className="flex justify-end">{proofs}</div> : null
+          ) : (
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="flex items-center gap-1.5">
+                {proofs}
+                {picker}
+              </div>
+              <div className="flex items-center gap-1.5">{saveButtons}</div>
             </div>
           )}
         </TableCell>
