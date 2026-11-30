@@ -1,13 +1,18 @@
 import Link from "next/link";
+import { TriangleAlert, ArrowRight, Banknote, CalendarClock, CircleCheck, ClipboardCheck, FileChartColumn } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTableShell } from "@/components/data-table-shell";
+import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader, SectionHeader } from "@/components/page-header";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { StatusBadge } from "@/components/status-badge";
-import { appTimeZone, formatDisplayDate, formatMonthLabel, todayISO } from "@/lib/dates";
+import { appTimeZone, formatDisplayDate, formatMonthLabel } from "@/lib/dates";
 import { getOverview } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { getSession } from "@/lib/session";
-import { cn } from "cn";
+import { requirePagePermission } from "@/lib/session";
 
 export const metadata = { title: "Overview" };
 
@@ -24,7 +29,7 @@ function greeting(name: string) {
 }
 
 export default async function OverviewPage() {
-  const user = await getSession();
+  const user = await requirePagePermission("dashboard:view");
   const overview = await getOverview();
   const monthLabel = formatMonthLabel(overview.month);
 
@@ -35,115 +40,177 @@ export default async function OverviewPage() {
         title={user ? greeting(user.name) : "Overview"}
         description={`Instalments due in ${monthLabel}, money received this month, and anything past due.`}
         actions={
-          <Link href="/dashboard" className={cn(buttonVariants({ className: "h-10" }))}>
-            Open this month
-          </Link>
+          <>
+            <Link href="/reports" className={buttonVariants({ variant: "outline" })}>
+              <FileChartColumn aria-hidden />
+              Reports
+            </Link>
+            <Link href="/dashboard" className={buttonVariants()}>
+              Open this month
+              <ArrowRight aria-hidden data-icon="inline-end" />
+            </Link>
+          </>
         }
       />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Due this month" value={String(overview.dueCount)} hint={monthLabel} />
-        <Stat
+
+      {user && can(user, "payment:verify") && overview.pendingVerification > 0 ? (
+        <Alert variant="violet" className="mb-6">
+          <ClipboardCheck />
+          <AlertDescription className="text-foreground">
+            {overview.pendingVerification} payment{overview.pendingVerification === 1 ? "" : "s"} waiting for verification.{" "}
+            <Link href="/verification">Open the queue</Link>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <StatGrid>
+        <StatCard
+          label="Due this month"
+          value={String(overview.dueCount)}
+          icon={CalendarClock}
+          tone="info"
+          href="/dashboard"
+          hint={
+            <>
+                {monthLabel} · <Money cents={overview.dueThisMonth.USD} currency="USD" /> ·{" "}
+                <Money cents={overview.dueThisMonth.CAD} currency="CAD" />
+            </>
+          }
+        />
+        <StatCard
           label="Received · USD"
-          valueNode={<Money cents={overview.receivedThisMonth.USD} currency="USD" />}
+          value={<Money cents={overview.receivedThisMonth.USD} currency="USD" />}
+          icon={Banknote}
+          tone="success"
           hint="Date received this month"
         />
-        <Stat
+        <StatCard
           label="Received · CAD"
-          valueNode={<Money cents={overview.receivedThisMonth.CAD} currency="CAD" />}
+          value={<Money cents={overview.receivedThisMonth.CAD} currency="CAD" />}
+          icon={Banknote}
+          tone="success"
           hint="Kept separate from USD"
         />
-        <Stat label="Overdue instalments" value={String(overview.missedCount)} hint="Past due and not fully paid" tone={overview.missedCount ? "alert" : "ok"} />
-      </div>
+        <StatCard
+          label="Overdue instalments"
+          value={String(overview.missedCount)}
+          icon={TriangleAlert}
+          tone={overview.missedCount ? "danger" : "success"}
+          href="/reports?view=missed"
+          hint={
+            overview.missedCount ? (
+              <>
+                Outstanding <Money cents={overview.outstandingMissed.USD} currency="USD" /> ·{" "}
+                <Money cents={overview.outstandingMissed.CAD} currency="CAD" />
+              </>
+            ) : (
+              "Past due and not fully paid"
+            )
+          }
+        />
+      </StatGrid>
 
-      {user && can(user.role, "payment:verify") && overview.pendingVerification > 0 ? (
-        <p className="mb-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 ring-1 ring-amber-200">
-          {overview.pendingVerification} payment{overview.pendingVerification === 1 ? "" : "s"} waiting for verification.{" "}
-          <Link href="/verification" className="font-medium underline">
-            Open the queue
-          </Link>
-        </p>
-      ) : null}
       <section className="mt-8">
-        <div className="mb-3 flex items-end justify-between gap-3">
-          <h2 className="font-display text-2xl">Needs attention</h2>
-          <Link href="/reports?view=missed" className="text-sm text-primary hover:underline">
-            Full missed report
-          </Link>
-        </div>
-        {overview.missed.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-10 text-sm text-muted-foreground">
-            No overdue instalments. Everything due before today is paid in full.
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/70 text-left text-xs tracking-wide text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Consultant</th>
-                  <th className="px-3 py-3 font-medium">Due</th>
-                  <th className="px-3 py-3 font-medium">Outstanding</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Contact</th>
-                </tr>
-              </thead>
-              <tbody>
+        <SectionHeader
+          title="Needs attention"
+          description="Overdue instalments, oldest first."
+          actions={
+            <Link href="/reports?view=missed" className="text-sm font-medium text-primary hover:underline">
+              Full missed report
+            </Link>
+          }
+        />
+        <DataTableShell
+          footer={
+            overview.missed.length ? (
+              <>
+                <span>
+                  Showing {overview.missed.length} of {overview.missedCount} overdue
+                </span>
+                <Link href="/reports?view=missed" className="font-medium text-primary hover:underline">
+                  View all
+                </Link>
+              </>
+            ) : undefined
+          }
+        >
+          {overview.missed.length === 0 ? (
+            <EmptyState
+              bare
+              icon={CircleCheck}
+              title="All caught up"
+              description="No overdue instalments. Everything due before today is paid in full."
+            />
+          ) : (
+            <>
+              <ul className="divide-y divide-border sm:hidden">
                 {overview.missed.map((row) => (
-                  <tr key={row.instalmentId} className="border-t border-border">
-                    <td className="px-4 py-3">
+                  <li key={row.instalmentId} className="flex items-start justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
                       <Link href={`/consultants/${row.consultantId}`} className="font-medium hover:underline">
                         {row.consultantName}
                       </Link>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {row.planLabel} · #{row.sequence}
                       </p>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{formatDisplayDate(row.dueDate)}</td>
-                    <td className="px-3 py-3">
-                      <Money cents={row.outstandingCents} currency={row.currency} />
-                    </td>
-                    <td className="px-3 py-3">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Due {formatDisplayDate(row.dueDate)} ·{" "}
+                        <a className="hover:text-foreground hover:underline" href={`tel:${row.phone}`}>
+                          {row.phone}
+                        </a>
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Money cents={row.outstandingCents} currency={row.currency} className="text-sm font-medium" />
                       <StatusBadge status={row.status} />
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      <a className="hover:underline" href={`tel:${row.phone}`}>
-                        {row.phone}
-                      </a>
-                      <br />
-                      <a className="hover:underline" href={`mailto:${row.email}`}>
-                        {row.email}
-                      </a>
-                    </td>
-                  </tr>
+                    </div>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+              </ul>
+              <Table className="max-sm:hidden">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Consultant</TableHead>
+                    <TableHead>Due</TableHead>
+                    <TableHead className="text-right tabular">Outstanding</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Contact</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {overview.missed.map((row) => (
+                    <TableRow key={row.instalmentId}>
+                      <TableCell>
+                        <Link href={`/consultants/${row.consultantId}`} className="font-medium hover:underline">
+                          {row.consultantName}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {row.planLabel} · #{row.sequence}
+                        </p>
+                      </TableCell>
+                      <TableCell className="tabular">{formatDisplayDate(row.dueDate)}</TableCell>
+                      <TableCell className="text-right font-medium tabular">
+                        <Money cents={row.outstandingCents} currency={row.currency} />
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="text-[13px] text-muted-foreground">
+                        <a className="block hover:text-foreground hover:underline" href={`tel:${row.phone}`}>
+                          {row.phone}
+                        </a>
+                        <a className="block hover:text-foreground hover:underline" href={`mailto:${row.email}`}>
+                          {row.email}
+                        </a>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </>
+          )}
+        </DataTableShell>
       </section>
     </div>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  valueNode,
-  hint,
-  tone = "neutral",
-}: {
-  label: string;
-  value?: string;
-  valueNode?: React.ReactNode;
-  hint: string;
-  tone?: "neutral" | "alert" | "ok";
-}) {
-  return (
-    <article className="rounded-2xl bg-card px-4 py-4 ring-1 ring-foreground/10">
-      <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</p>
-      <p className={tone === "alert" ? "mt-2 font-display text-3xl text-rose-800" : "mt-2 font-display text-3xl"}>
-        {valueNode ?? value}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-    </article>
   );
 }

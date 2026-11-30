@@ -69,9 +69,14 @@ export function readGoogleConfig(): GoogleConfigState {
       config: { credentials, spreadsheetId, folderId },
     };
   } catch (error) {
+    // JSON.parse messages can quote part of the key, and this reason is shown on /sync
+    // and stored in the DB, so never pass parse error text through.
     return {
       status: "invalid",
-      reason: error instanceof Error ? error.message : "Could not read the service account JSON",
+      reason:
+        error instanceof Error && !(error instanceof SyntaxError)
+          ? error.message
+          : "Could not read the service account JSON",
     };
   }
 }

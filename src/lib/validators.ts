@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// Zod probes for eval support (new Function) to speed up parsing. The production
+// Content-Security-Policy forbids eval, so skip the probe instead of logging a CSP error.
+z.config({ jitless: true });
+
 export const currencySchema = z.enum(["USD", "CAD"]);
 
 export const consultantSchema = z.object({
@@ -56,31 +60,74 @@ export const paymentSchema = z.object({
   markPaid: z.boolean().optional(),
 });
 
-export const userCreateSchema = z.object({
-  name: z.string().trim().min(2, "Enter the person's name").max(120),
-  email: z.string().trim().email("Enter a valid email address").max(160),
-  role: z.enum(["ADMIN", "ACCOUNTS_MANAGER", "ACCOUNTS_STAFF", "VIEWER"]),
-  password: z
-    .string()
-    .min(10, "Password must be at least 10 characters")
-    .max(200)
-    .regex(/[A-Za-z]/, "Password must include a letter")
-    .regex(/[0-9]/, "Password must include a number"),
+export const passwordSchema = z
+  .string()
+  .min(10, "Password must be at least 10 characters")
+  .max(200, "Password must be at most 200 characters")
+  .regex(/[A-Za-z]/, "Password must include a letter")
+  .regex(/[0-9]/, "Password must include a number");
+
+const personNameSchema = z.string().trim().min(2, "Enter the person's name").max(120);
+const emailSchema = z.string().trim().toLowerCase().email("Enter a valid email address").max(160);
+const idSchema = z.string().trim().min(1, "Choose a role").max(64);
+
+export const userCreateSchema = z.strictObject({
+  name: personNameSchema,
+  email: emailSchema,
+  roleId: idSchema,
+  password: passwordSchema,
+  // Accounts get an admin-chosen password, so by default the person must replace it
+  // at first sign-in. Pass false to skip that.
+  mustChangePassword: z.boolean().optional(),
 });
 
-export const userUpdateSchema = z.object({
-  name: z.string().trim().min(2).max(120).optional(),
-  role: z.enum(["ADMIN", "ACCOUNTS_MANAGER", "ACCOUNTS_STAFF", "VIEWER"]).optional(),
-  active: z.boolean().optional(),
-  password: z
-    .string()
-    .min(10, "Password must be at least 10 characters")
-    .max(200)
-    .regex(/[A-Za-z]/, "Password must include a letter")
-    .regex(/[0-9]/, "Password must include a number")
-    .optional()
-    .or(z.literal("")),
+export const userUpdateSchema = z
+  .strictObject({
+    name: personNameSchema.optional(),
+    email: emailSchema.optional(),
+    roleId: idSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
+
+export const userListQuerySchema = z.object({
+  q: z.string().trim().max(160).optional(),
+  roleId: z.string().trim().max(64).optional(),
+  status: z.enum(["active", "inactive", "all"]).optional(),
 });
+
+export const adminPasswordResetSchema = z.union(
+  [z.strictObject({ password: passwordSchema }), z.strictObject({ generate: z.literal(true) })],
+  { error: "Enter a new password or choose to generate one" },
+);
+
+export const passwordChangeSchema = z
+  .strictObject({
+    currentPassword: z.string().min(1, "Enter your current password").max(200),
+    newPassword: passwordSchema,
+  })
+  .refine((data) => data.currentPassword !== data.newPassword, {
+    message: "Choose a password you are not using now",
+    path: ["newPassword"],
+  });
+
+const roleNameSchema = z.string().trim().min(2, "Name the role").max(60, "Role names can be at most 60 characters");
+const roleDescriptionSchema = z.string().trim().max(300, "Keep the description under 300 characters");
+const permissionListSchema = z.array(z.string().max(64)).max(100);
+
+export const roleCreateSchema = z.strictObject({
+  name: roleNameSchema,
+  description: roleDescriptionSchema.optional(),
+  permissions: permissionListSchema,
+});
+
+export const roleUpdateSchema = z
+  .strictObject({
+    name: roleNameSchema.optional(),
+    description: roleDescriptionSchema.optional(),
+    permissions: permissionListSchema.optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
 
 export const PAYMENT_METHODS = [
   "EFT",

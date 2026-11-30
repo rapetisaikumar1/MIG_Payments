@@ -2,8 +2,7 @@ import type { Currency, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatDateOnly, monthRange, parseDateOnly, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS } from "@/lib/closure";
-import { deriveInstalmentStatus, type InstalmentStatus } from "@/lib/instalment-status";
-import { outstandingCents } from "@/lib/money";
+import type { InstalmentStatus } from "@/lib/instalment-status";
 import { toConsultantView, toInstalmentView, toPlanView, type InstalmentView } from "@/lib/serialize";
 
 const proofInclude = {
@@ -50,10 +49,13 @@ export type ReportRow = {
   writtenOffCents: number;
 };
 
-function toReportRow(
-  row: Prisma.InstalmentGetPayload<{ include: typeof instalmentInclude }>,
-  today: string,
-): ReportRow {
+// Proofs and recorder/verifier/closer are optional so callers that never show them
+// (the overview) can skip loading them; those fields then read as empty.
+type ReportSource = Parameters<typeof toInstalmentView>[0] & {
+  plan: Prisma.PaymentPlanGetPayload<{ include: { consultant: true } }> & { closedBy?: { name: string } | null };
+};
+
+function toReportRow(row: ReportSource, today: string): ReportRow {
   const view = toInstalmentView(row, today);
   return {
     instalmentId: row.id,
@@ -93,12 +95,18 @@ export async function getOverview() {
   const today = todayISO();
   const month = today.slice(0, 7);
   const range = monthRange(month);
+  // The overview page shows none of the proof / recorded-by / verified-by / closed-by
+  // fields, so they are not loaded here.
   const instalments = await prisma.instalment.findMany({
     where: { plan: { consultant: { archived: false }, status: { not: "CANCELLED" } } },
-    include: instalmentInclude,
+    include: { plan: { include: { consultant: true } } },
   });
   const rows = instalments.map((row) => toReportRow(row, today));
-  const dueThisMonth = rows.filter((row) => row.dueDate >= range.start && row.dueDate <= range.end);
+  // Same rows as the This month list: instalments written off by an early closure
+  // (WAIVED) are no longer due, so they are left out of the count and the sums.
+  const dueThisMonth = rows.filter(
+    (row) => row.dueDate >= range.start && row.dueDate <= range.end && row.status !== "WAIVED",
+  );
   const receivedThisMonth = rows.filter(
     (row) => row.dateReceived && row.dateReceived >= range.start && row.dateReceived <= range.end && row.amountReceivedCents > 0,
   );
@@ -142,7 +150,7 @@ export async function listConsultants(filters: { q?: string; currency?: Currency
     },
     include: {
       plans: {
-        include: { instalments: { include: proofInclude } },
+        include: { instalments: true },
       },
     },
     orderBy: { name: "asc" },
@@ -270,7 +278,11 @@ export async function runReport(filters: ReportFilters) {
   };
 
   if (filters.view === "missed") {
-    where.dueDate = { lt: parseDateOnly(today) };
+    where.dueDate = {
+      lt: parseDateOnly(today),
+      gte: filters.from ? parseDateOnly(filters.from) : undefined,
+      lte: filters.to ? parseDateOnly(filters.to) : undefined,
+    };
   } else if (filters.basis === "due" && (filters.from || filters.to)) {
     where.dueDate = {
       gte: filters.from ? parseDateOnly(filters.from) : undefined,
@@ -283,6 +295,14 @@ export async function runReport(filters: ReportFilters) {
     };
   }
 
+  if (filters.view === "received") {
+    where.amountReceivedCents = { gt: 0 };
+    where.dateReceived = { ...(where.dateReceived as Prisma.DateTimeNullableFilter | undefined), not: null };
+  }
+  if (filters.view === "all" && filters.basis === "received" && !filters.from && !filters.to) {
+    where.amountReceivedCents = { gt: 0 };
+  }
+
   const instalments = await prisma.instalment.findMany({
     where,
     include: instalmentInclude,
@@ -290,19 +310,11 @@ export async function runReport(filters: ReportFilters) {
   });
 
   let rows = instalments.map((row) => toReportRow(row, today));
-  if (filters.view === "received") {
-    rows = rows.filter((row) => row.amountReceivedCents > 0 && row.dateReceived);
-  }
   if (filters.view === "missed") {
     rows = rows.filter((row) => row.status === "MISSED");
-    if (filters.from) rows = rows.filter((row) => row.dueDate >= filters.from!);
-    if (filters.to) rows = rows.filter((row) => row.dueDate <= filters.to!);
   }
   if (filters.status) {
     rows = rows.filter((row) => row.status === filters.status);
-  }
-  if (filters.view === "all" && filters.basis === "received" && !filters.from && !filters.to) {
-    rows = rows.filter((row) => row.amountReceivedCents > 0);
   }
 
   rows.sort((a, b) => {
@@ -437,7 +449,12 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
   return `\uFEFF${lines.join("\r\n")}`;
 }
 
-function csvCell(value: string) {
+export function csvCell(value: string) {
+  // Spreadsheet formula injection: Excel/Sheets run a cell that starts with = + - @ (or a
+  // tab/CR before one) as a formula. Free text (names, notes, references) is user input, so
+  // prefix a quote to keep it text. Numbers and phone numbers ("-12.50", "+1 (416) 555-0100")
+  // cannot hold a formula call and are left alone.
+  if (/^[=+\-@\t\r]/.test(value) && !/^[+-]?[\d\s().+-]*$/.test(value)) value = `'${value}`;
   if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
   return value;
 }
@@ -449,34 +466,36 @@ export async function listVerificationQueue(filters: { status?: string; currency
       ? filters.status
       : "PENDING";
   const q = filters.q?.trim();
-  const rows = await prisma.instalment.findMany({
-    where: {
-      amountReceivedCents: { gt: 0 },
-      waived: false,
-      verificationStatus: status === "ALL" ? { in: ["PENDING", "CONFIRMED", "REJECTED"] } : status,
-      plan: {
-        consultant: {
-          archived: false,
-          currency: filters.currency ? filters.currency : undefined,
-          OR: q
-            ? [
-                { name: { contains: q, mode: "insensitive" } },
-                { email: { contains: q, mode: "insensitive" } },
-                { phone: { contains: q, mode: "insensitive" } },
-              ]
-            : undefined,
+  const [rows, grouped] = await Promise.all([
+    prisma.instalment.findMany({
+      where: {
+        amountReceivedCents: { gt: 0 },
+        waived: false,
+        verificationStatus: status === "ALL" ? { in: ["PENDING", "CONFIRMED", "REJECTED"] } : status,
+        plan: {
+          consultant: {
+            archived: false,
+            currency: filters.currency ? filters.currency : undefined,
+            OR: q
+              ? [
+                  { name: { contains: q, mode: "insensitive" } },
+                  { email: { contains: q, mode: "insensitive" } },
+                  { phone: { contains: q, mode: "insensitive" } },
+                ]
+              : undefined,
+          },
         },
       },
-    },
-    include: instalmentInclude,
-    orderBy: [{ recordedAt: "desc" }, { dueDate: "asc" }],
-    take: 200,
-  });
-  const grouped = await prisma.instalment.groupBy({
-    by: ["verificationStatus"],
-    where: { amountReceivedCents: { gt: 0 }, waived: false, plan: { consultant: { archived: false } } },
-    _count: { _all: true },
-  });
+      include: instalmentInclude,
+      orderBy: [{ recordedAt: "desc" }, { dueDate: "asc" }],
+      take: 200,
+    }),
+    prisma.instalment.groupBy({
+      by: ["verificationStatus"],
+      where: { amountReceivedCents: { gt: 0 }, waived: false, plan: { consultant: { archived: false } } },
+      _count: { _all: true },
+    }),
+  ]);
   const counts = { PENDING: 0, CONFIRMED: 0, REJECTED: 0, NONE: 0 };
   for (const group of grouped) counts[group.verificationStatus] = group._count._all;
   return {

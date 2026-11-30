@@ -4,10 +4,15 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Currency } from "@prisma/client";
 import { toast } from "sonner";
+import { CalendarRange, Wand2 } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTableShell } from "@/components/data-table-shell";
+import { EmptyState } from "@/components/empty-state";
+import { FormField } from "@/components/form-field";
 import { send } from "@/lib/client-api";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
 import { generateSchedule, ScheduleError } from "@/lib/schedule";
@@ -130,132 +135,154 @@ export function PlanBuilder({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-      <section className="h-fit rounded-2xl bg-card p-5 ring-1 ring-foreground/10">
-        <p className="text-xs font-semibold tracking-[0.14em] text-primary uppercase">Plan for {consultantName}</p>
-        <div className="mt-4 grid gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="label">Placement</Label>
+    <div className="grid items-start gap-6 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <section className="rounded-lg border border-border bg-card shadow-xs lg:sticky lg:top-6">
+        <div className="border-b border-border px-4 py-3">
+          <h2 className="text-[15px] leading-snug font-semibold text-foreground">Plan details</h2>
+          <p className="mt-0.5 truncate text-[13px] text-muted-foreground">Plan for {consultantName}</p>
+        </div>
+        <div className="grid gap-4 p-4">
+          <FormField label="Placement" htmlFor="label" hint="The client and role, so the team can tell plans apart.">
             <Input
               id="label"
               value={label}
               onChange={(event) => setLabel(event.target.value)}
               placeholder="Northwind Logistics — analyst"
             />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="total">Total to repay ({currency})</Label>
-            <Input id="total" inputMode="decimal" value={total} onChange={(event) => setTotal(event.target.value)} placeholder="18000.00" />
-          </div>
+          </FormField>
+          <FormField label={`Total to repay (${currency})`} htmlFor="total" error={targetError}>
+            <Input
+              id="total"
+              inputMode="decimal"
+              value={total}
+              onChange={(event) => setTotal(event.target.value)}
+              placeholder="18000.00"
+              className="tabular"
+              aria-invalid={targetError ? true : undefined}
+            />
+          </FormField>
           <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor="months">Months</Label>
-              <Input id="months" inputMode="numeric" value={months} onChange={(event) => setMonths(event.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="first">First payment</Label>
+            <FormField label="Months" htmlFor="months">
+              <Input id="months" inputMode="numeric" value={months} onChange={(event) => setMonths(event.target.value)} className="tabular" />
+            </FormField>
+            <FormField label="First payment" htmlFor="first">
               <Input id="first" type="date" value={firstDate} onChange={(event) => setFirstDate(event.target.value)} />
-            </div>
+            </FormField>
           </div>
-          <Button type="button" variant="secondary" className="h-10" onClick={generate}>
-            Generate even schedule
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            Amounts are split evenly in cents. Any remainder lands on the last instalment. You can edit every row before saving.
-          </p>
           <div className="grid gap-1.5">
-            <Label htmlFor="plan-notes">Notes</Label>
-            <Textarea id="plan-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            <Button type="button" variant="outline" onClick={generate}>
+              <Wand2 />
+              Generate even schedule
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Amounts are split evenly in cents. Any remainder lands on the last instalment. You can edit every row before saving.
+            </p>
           </div>
+          <FormField label="Notes" htmlFor="plan-notes" optional>
+            <Textarea id="plan-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </FormField>
         </div>
       </section>
 
-      <section className="rounded-2xl bg-card ring-1 ring-foreground/10">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
-          <div>
-            <h2 className="font-display text-2xl">Schedule</h2>
-            <p className="text-sm text-muted-foreground">
-              {rows.length ? `${rows.length} instalments` : "Generate a schedule to edit the dates and amounts."}
-            </p>
-          </div>
-          {sum !== null ? (
-            <div className="text-right text-sm">
-              <p>
+      <DataTableShell
+        title="Schedule"
+        description={rows.length ? `${rows.length} instalments` : "Generate a schedule to edit the dates and amounts."}
+        actions={
+          sum !== null ? (
+            <div className="text-right text-[13px]">
+              <p className="text-muted-foreground">
                 Schedule total{" "}
-                <strong className="tabular">{formatMoney(sum, currency)}</strong>
+                <strong className="tabular font-semibold text-foreground">{formatMoney(sum, currency)}</strong>
               </p>
               {target !== null ? (
-                <p className={mismatch ? "text-rose-700" : "text-emerald-800"}>
-                  Plan total {formatMoney(target, currency)}
+                <p className={cn("mt-0.5 font-medium", mismatch ? "text-danger" : "text-success")}>
+                  Plan total <span className="tabular">{formatMoney(target, currency)}</span>
                   {mismatch ? ` · off by ${formatMoney(Math.abs(target - sum), currency)}` : " · matches"}
                 </p>
               ) : null}
             </div>
-          ) : null}
-        </div>
-        {rows.length === 0 ? (
-          <p className="px-5 py-10 text-sm text-muted-foreground">
-            Enter the total, the number of months, and the first due date, then generate the schedule.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
-                <tr>
-                  <th className="px-5 py-2 font-medium">#</th>
-                  <th className="px-3 py-2 font-medium">Due date</th>
-                  <th className="px-3 py-2 font-medium">Amount ({currency})</th>
-                  <th className="px-5 py-2 font-medium">Preview</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => (
-                  <tr key={`${row.dueDate}-${index}`} className="border-t border-border">
-                    <td className="px-5 py-2 tabular">{index + 1}</td>
-                    <td className="px-3 py-2">
-                      <Input
-                        type="date"
-                        value={row.dueDate}
-                        aria-label={`Due date for instalment ${index + 1}`}
-                        onChange={(event) =>
-                          setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, dueDate: event.target.value } : item)))
-                        }
-                      />
-                    </td>
-                    <td className="px-3 py-2">
-                      <Input
-                        inputMode="decimal"
-                        value={row.amount}
-                        aria-label={`Amount for instalment ${index + 1}`}
-                        onChange={(event) =>
-                          setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, amount: event.target.value } : item)))
-                        }
-                      />
-                    </td>
-                    <td className="px-5 py-2 text-muted-foreground">
-                      {parsedRows[index]?.amountCents !== null && row.dueDate
-                        ? formatDisplayDate(row.dueDate)
-                        : parsedRows[index]?.error}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          ) : null
+        }
+        footer={
+          <div className="flex w-full flex-col gap-3">
+            {error ? (
+              <p
+                className="rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              {mismatch ? (
+                <Button type="button" variant="outline" onClick={fixLast}>
+                  Put remainder on last instalment
+                </Button>
+              ) : null}
+              <Button type="button" disabled={pending || !rows.length} onClick={save}>
+                {pending ? "Saving…" : "Save payment plan"}
+              </Button>
+            </div>
           </div>
+        }
+      >
+        {rows.length === 0 ? (
+          <EmptyState
+            bare
+            icon={CalendarRange}
+            title="No schedule yet"
+            description="Enter the total, the number of months, and the first due date, then generate the schedule."
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">#</TableHead>
+                <TableHead className="w-48">Due date</TableHead>
+                <TableHead className="w-44 text-right">Amount ({currency})</TableHead>
+                <TableHead>Preview</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row, index) => (
+                <TableRow key={`${row.dueDate}-${index}`}>
+                  <TableCell className="tabular text-muted-foreground">{index + 1}</TableCell>
+                  <TableCell className="py-1.5">
+                    <Input
+                      type="date"
+                      value={row.dueDate}
+                      aria-label={`Due date for instalment ${index + 1}`}
+                      className="h-8 w-40"
+                      onChange={(event) =>
+                        setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, dueDate: event.target.value } : item)))
+                      }
+                    />
+                  </TableCell>
+                  <TableCell className="py-1.5">
+                    <Input
+                      inputMode="decimal"
+                      value={row.amount}
+                      aria-label={`Amount for instalment ${index + 1}`}
+                      aria-invalid={parsedRows[index]?.error ? true : undefined}
+                      className="ml-auto h-8 w-36 text-right tabular"
+                      onChange={(event) =>
+                        setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, amount: event.target.value } : item)))
+                      }
+                    />
+                  </TableCell>
+                  <TableCell
+                    className={cn("text-[13px]", parsedRows[index]?.error ? "text-danger" : "text-muted-foreground")}
+                  >
+                    {parsedRows[index]?.amountCents !== null && row.dueDate
+                      ? formatDisplayDate(row.dueDate)
+                      : parsedRows[index]?.error}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
-        <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-4">
-          {mismatch ? (
-            <Button type="button" variant="outline" onClick={fixLast}>
-              Put remainder on last instalment
-            </Button>
-          ) : null}
-          <Button type="button" className="h-10" disabled={pending || !rows.length} onClick={save}>
-            {pending ? "Saving…" : "Save payment plan"}
-          </Button>
-          {targetError ? <p className="text-sm text-rose-700">{targetError}</p> : null}
-          {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-        </div>
-      </section>
+      </DataTableShell>
     </div>
   );
 }

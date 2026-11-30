@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import bcrypt from "bcryptjs";
-import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { signSessionToken } from "@/lib/jwt";
 import { ForbiddenError } from "@/lib/errors";
 import { createConsultant } from "@/lib/services/consultants";
 import { closePlanEarly, createPlan, reopenPlan } from "@/lib/services/plans";
@@ -10,6 +7,7 @@ import { recordPayment } from "@/lib/services/payments";
 import { listMonthInstalments, listVerificationQueue, runReport } from "@/lib/queries";
 import { POST as closeRoute } from "@/app/api/plans/[id]/close/route";
 import { POST as reopenRoute } from "@/app/api/plans/[id]/reopen/route";
+import { asActor, makeUser, resetDb, tokenFor, setToken } from "./helpers";
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -22,25 +20,9 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-async function resetDb() {
-  await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE "PaymentProof", "AuditLog", "SyncJob", "Instalment", "PaymentPlan", "Consultant", "User", "SyncState" RESTART IDENTITY CASCADE`,
-  );
-}
-
-async function makeUser(role: Role, email: string) {
-  return prisma.user.create({
-    data: { email, name: role, role, passwordHash: await bcrypt.hash("Testpass123", 4) },
-  });
-}
-
-function asActor(user: { id: string; email: string; name: string; role: Role }) {
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
-}
-
 beforeEach(async () => {
   await resetDb();
-  (globalThis as { __migToken?: string }).__migToken = undefined;
+  setToken(undefined);
 });
 
 async function openPlan(actor: ReturnType<typeof asActor>) {
@@ -62,7 +44,7 @@ async function openPlan(actor: ReturnType<typeof asActor>) {
 
 describe("early plan closure", () => {
   it("lets a manager close a plan and keeps staff from doing it", async () => {
-    const manager = asActor(await makeUser("ACCOUNTS_MANAGER", "close-manager@example.com"));
+    const manager = asActor(await makeUser("ADMIN", "close-manager@example.com"));
     const staff = asActor(await makeUser("ACCOUNTS_STAFF", "close-staff@example.com"));
     const plan = await openPlan(manager);
     await recordPayment(staff, plan.instalments[0].id, {
@@ -78,7 +60,7 @@ describe("early plan closure", () => {
       closePlanEarly(staff, plan.id, { reason: "JOB_LOSS", notes: "Contract ended", closureDate: "2026-10-01" }),
     ).rejects.toBeInstanceOf(ForbiddenError);
 
-    (globalThis as { __migToken?: string }).__migToken = await signSessionToken(staff);
+    (globalThis as { __migToken?: string }).__migToken = await tokenFor(staff);
     const denied = await closeRoute(
       new Request("http://localhost/api/plans/x/close", {
         method: "POST",
@@ -119,8 +101,8 @@ describe("early plan closure", () => {
   });
 
   it("lets only an admin reopen a closed plan and restores computed status", async () => {
-    const manager = asActor(await makeUser("ACCOUNTS_MANAGER", "reopen-manager@example.com"));
-    const admin = asActor(await makeUser("ADMIN", "reopen-admin@example.com"));
+    const manager = asActor(await makeUser("ADMIN", "reopen-manager@example.com"));
+    const admin = asActor(await makeUser("SUPER_ADMIN", "reopen-admin@example.com"));
     const plan = await openPlan(manager);
     await closePlanEarly(manager, plan.id, {
       reason: "WRITE_OFF",
@@ -131,7 +113,7 @@ describe("early plan closure", () => {
       ForbiddenError,
     );
 
-    (globalThis as { __migToken?: string }).__migToken = await signSessionToken(manager);
+    (globalThis as { __migToken?: string }).__migToken = await tokenFor(manager);
     const denied = await reopenRoute(
       new Request("http://localhost/api/plans/x/reopen", {
         method: "POST",

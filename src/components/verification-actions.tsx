@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Check, Lock, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { send } from "@/lib/client-api";
 
@@ -39,25 +41,47 @@ export function VerificationActions({
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={pending || !canConfirm} onClick={() => decide("confirm")}>
-          Confirm
+        <Button variant="success" disabled={pending || !canConfirm} onClick={() => decide("confirm")}>
+          <Check aria-hidden data-icon="inline-start" />
+          {pending && !rejecting ? "Confirming…" : "Confirm"}
         </Button>
-        <Button size="sm" variant="outline" disabled={pending} onClick={() => setRejecting((open) => !open)}>
+        <Button
+          variant="destructive-outline"
+          disabled={pending}
+          aria-expanded={rejecting}
+          onClick={() => setRejecting((open) => !open)}
+        >
+          <X aria-hidden data-icon="inline-start" />
           Reject
         </Button>
       </div>
-      {!canConfirm && blockedReason ? <p className="max-w-xs text-xs text-muted-foreground">{blockedReason}</p> : null}
+      {!canConfirm && blockedReason ? (
+        <p className="flex max-w-xs items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
+          <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          {blockedReason}
+        </p>
+      ) : null}
       {rejecting ? (
-        <div className="grid gap-2">
+        <div className="grid gap-2 rounded-md border border-danger/20 bg-danger-soft/60 p-3">
+          <Label htmlFor={`reject-reason-${instalmentId}`} className="text-xs">
+            Reason for rejecting
+          </Label>
           <Textarea
+            id={`reject-reason-${instalmentId}`}
             rows={2}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             placeholder="Why is this receipt rejected?"
+            className="bg-card"
           />
-          <Button size="sm" variant="destructive" disabled={pending || reason.trim().length < 3} onClick={() => decide("reject")}>
-            Reject with this reason
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="destructive" disabled={pending || reason.trim().length < 3} onClick={() => decide("reject")}>
+              {pending && rejecting ? "Rejecting…" : "Reject with this reason"}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setRejecting(false)}>
+              Cancel
+            </Button>
+          </div>
         </div>
       ) : null}
     </div>

@@ -4,10 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Currency, PlanStatus } from "@prisma/client";
 import { toast } from "sonner";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DataTableShell } from "@/components/data-table-shell";
+import { FormField } from "@/components/form-field";
 import { send } from "@/lib/client-api";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
 
@@ -20,11 +24,15 @@ type Row = {
 
 export function PlanEditor({
   planId,
+  consultantId,
   currency,
+  canDelete,
   initial,
 }: {
   planId: string;
+  consultantId: string;
   currency: Currency;
+  canDelete: boolean;
   initial: {
     label: string;
     notes: string | null;
@@ -95,7 +103,7 @@ export function PlanEditor({
     try {
       await send(`/api/plans/${planId}`, "DELETE");
       toast.success("Plan deleted");
-      router.push(`/consultants`);
+      router.push(`/consultants/${consultantId}`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the plan");
@@ -104,80 +112,113 @@ export function PlanEditor({
   }
 
   return (
-    <section className="rounded-2xl bg-card ring-1 ring-foreground/10">
-      <div className="grid gap-4 border-b border-border p-5 md:grid-cols-2">
-        <div className="grid gap-1.5">
-          <Label htmlFor="edit-label">Placement</Label>
-          <Input id="edit-label" value={label} onChange={(event) => setLabel(event.target.value)} />
+    <div className="grid gap-6">
+      <section className="rounded-lg border border-border bg-card shadow-xs">
+        <div className="border-b border-border px-4 py-3">
+          <h2 className="text-[15px] leading-snug font-semibold text-foreground">Plan details</h2>
         </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="edit-status">Plan status</Label>
-          <select
-            id="edit-status"
-            value={status}
-            onChange={(event) => setStatus(event.target.value as PlanStatus)}
-            className="h-10 rounded-lg border border-input bg-white px-2.5 text-sm"
-          >
-            <option value="ACTIVE">Active</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
+        <div className="grid gap-4 p-4 md:grid-cols-2">
+          <FormField label="Placement" htmlFor="edit-label">
+            <Input id="edit-label" value={label} onChange={(event) => setLabel(event.target.value)} />
+          </FormField>
+          <FormField label="Plan status" htmlFor="edit-status">
+            <NativeSelect
+              id="edit-status"
+              value={status}
+              onChange={(event) => setStatus(event.target.value as PlanStatus)}
+              className="w-full"
+              selectClassName="w-full"
+            >
+              <option value="ACTIVE">Active</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="CANCELLED">Cancelled</option>
+            </NativeSelect>
+          </FormField>
+          <FormField label="Notes" htmlFor="edit-notes" optional className="md:col-span-2">
+            <Textarea id="edit-notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </FormField>
         </div>
-        <div className="grid gap-1.5 md:col-span-2">
-          <Label htmlFor="edit-notes">Notes</Label>
-          <Textarea id="edit-notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
-        </div>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
-            <tr>
-              <th className="px-5 py-2 font-medium">#</th>
-              <th className="px-3 py-2 font-medium">Due date</th>
-              <th className="px-3 py-2 font-medium">Amount due</th>
-              <th className="px-5 py-2 font-medium">Already received</th>
-            </tr>
-          </thead>
-          <tbody>
+      </section>
+
+      <DataTableShell
+        title="Instalments"
+        description="Changing a row updates the total."
+        actions={
+          <p className="text-[13px] text-muted-foreground">
+            Plan total{" "}
+            <strong className="tabular font-semibold text-foreground">{sum !== null ? formatMoney(sum, currency) : "—"}</strong>
+          </p>
+        }
+        footer={
+          <div className="flex w-full flex-col gap-3">
+            {error ? (
+              <p
+                className="rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+              {canDelete ? (
+                <Button variant="destructive-outline" disabled={pending} onClick={removePlan}>
+                  <Trash2 />
+                  Delete plan
+                </Button>
+              ) : (
+                <span />
+              )}
+              <Button disabled={pending} onClick={save}>
+                {pending ? "Saving…" : "Save schedule"}
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10">#</TableHead>
+              <TableHead className="w-48">Due date</TableHead>
+              <TableHead className="w-44 text-right">Amount due ({currency})</TableHead>
+              <TableHead className="text-right">Already received</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row, index) => (
-              <tr key={row.id} className="border-t border-border">
-                <td className="px-5 py-2 tabular">{index + 1}</td>
-                <td className="px-3 py-2">
+              <TableRow key={row.id}>
+                <TableCell className="tabular text-muted-foreground">{index + 1}</TableCell>
+                <TableCell className="py-1.5">
                   <Input
                     type="date"
                     value={row.dueDate}
+                    aria-label={`Due date for instalment ${index + 1}`}
+                    className="h-8 w-40"
                     onChange={(event) =>
                       setRows(rows.map((item) => (item.id === row.id ? { ...item, dueDate: event.target.value } : item)))
                     }
                   />
-                </td>
-                <td className="px-3 py-2">
+                </TableCell>
+                <TableCell className="py-1.5">
                   <Input
                     inputMode="decimal"
                     value={row.amount}
+                    aria-label={`Amount due for instalment ${index + 1}`}
+                    aria-invalid={parsed[index] === null ? true : undefined}
+                    className="ml-auto h-8 w-36 text-right tabular"
                     onChange={(event) =>
                       setRows(rows.map((item) => (item.id === row.id ? { ...item, amount: event.target.value } : item)))
                     }
                   />
-                </td>
-                <td className="px-5 py-2">{formatMoney(row.receivedCents, currency)}</td>
-              </tr>
+                </TableCell>
+                <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-subtle-foreground"}>
+                  {formatMoney(row.receivedCents, currency)}
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border px-5 py-4">
-        <p className="text-sm text-muted-foreground">
-          Plan total {sum !== null ? formatMoney(sum, currency) : "—"}. Changing a row updates the total.
-        </p>
-        <Button className="h-10" disabled={pending} onClick={save}>
-          {pending ? "Saving…" : "Save schedule"}
-        </Button>
-        <Button variant="destructive" disabled={pending} onClick={removePlan}>
-          Delete plan
-        </Button>
-        {error ? <p className="w-full text-sm text-rose-700">{error}</p> : null}
-      </div>
-    </section>
+          </TableBody>
+        </Table>
+      </DataTableShell>
+    </div>
   );
 }

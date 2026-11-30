@@ -3,6 +3,8 @@ import { requirePermission } from "@/lib/session";
 import { getSyncStatus, runFullSync } from "@/lib/google/sync";
 import { writeAudit } from "@/lib/audit";
 
+export const maxDuration = 60;
+
 export async function GET() {
   try {
     await requirePermission("sync:run");

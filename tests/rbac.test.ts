@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import bcrypt from "bcryptjs";
-import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { signSessionToken } from "@/lib/jwt";
 import { ForbiddenError } from "@/lib/errors";
 import { createConsultant } from "@/lib/services/consultants";
 import { createPlan, deletePlan, updatePlan } from "@/lib/services/plans";
@@ -13,6 +10,7 @@ import { POST as createConsultantRoute } from "@/app/api/consultants/route";
 import { PATCH as patchInstalmentRoute } from "@/app/api/instalments/[id]/route";
 import { PATCH as patchPlanRoute } from "@/app/api/plans/[id]/route";
 import { POST as createUserRoute } from "@/app/api/users/route";
+import { asActor, makeUser, resetDb, setToken, systemRole, signInAs } from "./helpers";
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -25,39 +23,14 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-async function resetDb() {
-  await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE "PaymentProof", "AuditLog", "SyncJob", "Instalment", "PaymentPlan", "Consultant", "User", "SyncState" RESTART IDENTITY CASCADE`,
-  );
-}
-
-async function makeUser(role: Role, email = `${role.toLowerCase()}@example.com`) {
-  return prisma.user.create({
-    data: {
-      email,
-      name: role,
-      role,
-      passwordHash: await bcrypt.hash("Testpass123", 4),
-    },
-  });
-}
-
-function asActor(user: { id: string; email: string; name: string; role: Role }) {
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
-}
-
-async function useSession(user: { id: string; email: string; name: string; role: Role }) {
-  (globalThis as { __migToken?: string }).__migToken = await signSessionToken(asActor(user));
-}
-
 beforeEach(async () => {
   await resetDb();
-  (globalThis as { __migToken?: string }).__migToken = undefined;
+  setToken(undefined);
 });
 
 describe("server-side RBAC", () => {
   it("blocks staff and viewers from creating consultants and changing plan totals", async () => {
-    const manager = await makeUser("ACCOUNTS_MANAGER");
+    const manager = await makeUser("ADMIN");
     const staff = await makeUser("ACCOUNTS_STAFF");
     const viewer = await makeUser("VIEWER");
     const consultant = await createConsultant(asActor(manager), {
@@ -112,33 +85,35 @@ describe("server-side RBAC", () => {
     expect(unchanged.amountDueCents).toBe(10_000);
   });
 
-  it("lets only admins invite users", async () => {
-    const admin = await makeUser("ADMIN", "admin@example.com");
-    const manager = await makeUser("ACCOUNTS_MANAGER", "manager@example.com");
+  it("lets only user managers create users", async () => {
+    const admin = await makeUser("SUPER_ADMIN", "admin@example.com");
+    const manager = await makeUser("ADMIN", "manager@example.com");
+    const staffRole = await systemRole("ACCOUNTS_STAFF");
     await expect(
       createUser(asActor(manager), {
         name: "New Staff",
         email: "new.staff@example.com",
-        role: "ACCOUNTS_STAFF",
+        roleId: staffRole.id,
         password: "Startpass123",
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
     const created = await createUser(asActor(admin), {
       name: "New Staff",
       email: "new.staff@example.com",
-      role: "ACCOUNTS_STAFF",
+      roleId: staffRole.id,
       password: "Startpass123",
     });
-    expect(created.role).toBe("ACCOUNTS_STAFF");
+    expect(created.role).toMatchObject({ key: "ACCOUNTS_STAFF", name: "Accounts Staff" });
+    expect(created.mustChangePassword).toBe(true);
   });
 
   it("enforces the same rules on the HTTP handlers", async () => {
-    const manager = await makeUser("ACCOUNTS_MANAGER", "route-manager@example.com");
+    const manager = await makeUser("ADMIN", "route-manager@example.com");
     const staff = await makeUser("ACCOUNTS_STAFF", "route-staff@example.com");
     const viewer = await makeUser("VIEWER", "route-viewer@example.com");
-    const admin = await makeUser("ADMIN", "route-admin@example.com");
+    const admin = await makeUser("SUPER_ADMIN", "route-admin@example.com");
 
-    await useSession(staff);
+    await signInAs(staff);
     const deniedCreate = await createConsultantRoute(
       new Request("http://localhost/api/consultants", {
         method: "POST",
@@ -153,7 +128,7 @@ describe("server-side RBAC", () => {
     );
     expect(deniedCreate.status).toBe(403);
 
-    await useSession(manager);
+    await signInAs(manager);
     const createdResponse = await createConsultantRoute(
       new Request("http://localhost/api/consultants", {
         method: "POST",
@@ -173,7 +148,7 @@ describe("server-side RBAC", () => {
       instalments: [{ dueDate: "2020-03-01", amountCents: 5_000 }],
     });
 
-    await useSession(staff);
+    await signInAs(staff);
     const deniedPlan = await patchPlanRoute(
       new Request("http://localhost/api/plans/" + plan.id, {
         method: "PATCH",
@@ -184,7 +159,7 @@ describe("server-side RBAC", () => {
     );
     expect(deniedPlan.status).toBe(403);
 
-    await useSession(viewer);
+    await signInAs(viewer);
     const deniedPayment = await patchInstalmentRoute(
       new Request("http://localhost/api/instalments/" + plan.instalments[0].id, {
         method: "PATCH",
@@ -195,7 +170,7 @@ describe("server-side RBAC", () => {
     );
     expect(deniedPayment.status).toBe(403);
 
-    await useSession(staff);
+    await signInAs(staff);
     const paid = await patchInstalmentRoute(
       new Request("http://localhost/api/instalments/" + plan.instalments[0].id, {
         method: "PATCH",
@@ -209,7 +184,7 @@ describe("server-side RBAC", () => {
     expect(body.status).toBe("MISSED");
     expect(body.amountReceivedCents).toBe(2500);
 
-    await useSession(manager);
+    await signInAs(manager);
     const deniedInvite = await createUserRoute(
       new Request("http://localhost/api/users", {
         method: "POST",
@@ -217,14 +192,14 @@ describe("server-side RBAC", () => {
         body: JSON.stringify({
           name: "Nope",
           email: "nope@example.com",
-          role: "VIEWER",
+          roleId: (await systemRole("VIEWER")).id,
           password: "Startpass123",
         }),
       }),
     );
     expect(deniedInvite.status).toBe(403);
 
-    await useSession(admin);
+    await signInAs(admin);
     const invited = await createUserRoute(
       new Request("http://localhost/api/users", {
         method: "POST",
@@ -232,7 +207,7 @@ describe("server-side RBAC", () => {
         body: JSON.stringify({
           name: "Invited Viewer",
           email: "invited.viewer@example.com",
-          role: "VIEWER",
+          roleId: (await systemRole("VIEWER")).id,
           password: "Startpass123",
         }),
       }),
@@ -241,7 +216,7 @@ describe("server-side RBAC", () => {
   });
 
   it("totals USD and CAD separately in reports", async () => {
-    const manager = await makeUser("ACCOUNTS_MANAGER", "totals@example.com");
+    const manager = await makeUser("ADMIN", "totals@example.com");
     const usd = await createConsultant(asActor(manager), {
       name: "USD Person",
       phone: "+1 212 555 0100",

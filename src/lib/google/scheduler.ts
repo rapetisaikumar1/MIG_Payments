@@ -4,6 +4,8 @@ import { sheetsConfig } from "@/lib/google/config";
 const globalForScheduler = globalThis as unknown as { migScheduler?: boolean };
 
 export function startScheduler() {
+  // On Vercel there is no long-lived process; Vercel Cron calls /api/cron/* instead.
+  if (process.env.VERCEL) return;
   if (globalForScheduler.migScheduler) return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
   globalForScheduler.migScheduler = true;

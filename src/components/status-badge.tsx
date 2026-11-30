@@ -1,23 +1,29 @@
 import { cn } from "cn";
+import { Badge } from "@/components/ui/badge";
 import { STATUS_LABELS, type InstalmentStatus } from "@/lib/instalment-status";
 
-const styles: Record<InstalmentStatus, string> = {
-  PAID: "bg-emerald-100 text-emerald-900 ring-emerald-300/80",
-  PARTIAL: "bg-amber-100 text-amber-950 ring-amber-300/80",
-  MISSED: "bg-rose-100 text-rose-900 ring-rose-300/80",
-  PENDING: "bg-stone-100 text-stone-700 ring-stone-300/80",
-  WAIVED: "bg-slate-200 text-slate-800 ring-slate-300",
+type Tone = "success" | "warning" | "danger" | "neutral";
+
+const tones: Record<InstalmentStatus, { variant: Tone; dot: string }> = {
+  PAID: { variant: "success", dot: "bg-success" },
+  PARTIAL: { variant: "warning", dot: "bg-warning" },
+  MISSED: { variant: "danger", dot: "bg-danger" },
+  PENDING: { variant: "neutral", dot: "bg-info" },
+  WAIVED: { variant: "neutral", dot: "bg-subtle-foreground" },
 };
 
-export function StatusBadge({ status }: { status: InstalmentStatus }) {
+/** Instalment status pill: Paid, Pending, Partially paid, Overdue, Waived/Closed. */
+export function StatusBadge({ status, className }: { status: InstalmentStatus; className?: string }) {
+  const tone = tones[status];
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-        styles[status],
-      )}
+    <Badge
+      variant={tone.variant}
+      dot
+      dotClassName={tone.dot}
+      data-status={status}
+      className={cn(status === "WAIVED" && "text-muted-foreground", className)}
     >
       {STATUS_LABELS[status]}
-    </span>
+    </Badge>
   );
 }

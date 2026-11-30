@@ -1,10 +1,10 @@
 import { json, handleError } from "@/lib/http";
-import { authenticate } from "@/lib/services/users";
+import { authenticate, recordLogin } from "@/lib/services/users";
 import { createSession } from "@/lib/session";
-import { assertLoginAllowed, clearLoginFailures, recordLoginFailure } from "@/lib/auth-rate";
-import { writeAudit } from "@/lib/audit";
+import { assertLoginAllowed, clearLoginFailures, LoginRateLimitError, recordLoginFailure } from "@/lib/auth-rate";
 import { ValidationError } from "@/lib/errors";
 
+// POST /api/auth/login { email, password } -> { ok: true, user: { name, roleName } }
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as { email?: string; password?: string };
@@ -13,25 +13,23 @@ export async function POST(request: Request) {
     if (!email || !password) throw new ValidationError("Enter your email and password");
     const key = `${email}`;
     try {
-      assertLoginAllowed(key);
+      await assertLoginAllowed(key);
     } catch (error) {
-      throw new ValidationError(error instanceof Error ? error.message : "Too many attempts");
+      // Only the rate-limit message is shown as a validation error; a database
+      // failure falls through to handleError's generic 500.
+      if (!(error instanceof LoginRateLimitError)) throw error;
+      throw new ValidationError(error.message);
     }
+    // Missing and inactive accounts get the same answer as a wrong password.
     const user = await authenticate(email, password);
     if (!user) {
-      recordLoginFailure(key);
+      await recordLoginFailure(key);
       throw new ValidationError("Email or password is incorrect");
     }
-    clearLoginFailures(key);
+    await clearLoginFailures(key);
     await createSession(user);
-    await writeAudit({
-      actor: user,
-      action: "LOGIN",
-      entityType: "User",
-      entityId: user.id,
-      summary: `${user.email} signed in`,
-    });
-    return json({ ok: true, user: { name: user.name, role: user.role } });
+    await recordLogin(user);
+    return json({ ok: true, user: { name: user.name, roleName: user.roleName }, mustChangePassword: user.mustChangePassword });
   } catch (error) {
     return handleError(error);
   }

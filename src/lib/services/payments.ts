@@ -29,7 +29,7 @@ function paymentSnapshot(row: {
 }
 
 export async function recordPayment(actor: SessionUser, instalmentId: string, input: unknown) {
-  assertCan(actor.role, "payment:record");
+  assertCan(actor, "payment:record");
   const data = paymentSchema.parse(input);
   const instalment = await prisma.instalment.findUnique({
     where: { id: instalmentId },
@@ -95,39 +95,44 @@ export async function recordPayment(actor: SessionUser, instalmentId: string, in
   const verificationStatus = clearing ? "NONE" : amount > 0 && (changed || instalment.verificationStatus === "NONE") ? "PENDING" : instalment.verificationStatus;
   const resetReview = clearing || (changed && wasReviewed) || (changed && verificationStatus === "PENDING");
 
-  const updated = await prisma.instalment.update({
-    where: { id: instalmentId },
-    data: {
-      amountReceivedCents: amount,
-      dateReceived: nextDate ? parseDateOnly(nextDate) : null,
-      method,
-      reference,
-      notes,
-      updatedById: actor.id,
-      verificationStatus,
-      recordedById: clearing ? null : amount > 0 && changed ? actor.id : instalment.recordedById,
-      recordedAt: clearing ? null : amount > 0 && changed ? new Date() : instalment.recordedAt,
-      verifiedById: resetReview ? null : instalment.verifiedById,
-      verifiedAt: resetReview ? null : instalment.verifiedAt,
-      rejectionReason: resetReview ? null : instalment.rejectionReason,
-    },
-    include: { proofs: true, recordedBy: true, verifiedBy: true },
-  });
-  await refreshPlanStatus(instalment.planId);
-
   const currency = instalment.plan.currency;
   const consultant = instalment.plan.consultant.name;
   const sentBack = wasReviewed && verificationStatus === "PENDING";
-  await writeAudit({
-    actor,
-    action: "UPDATE",
-    entityType: "Payment",
-    entityId: instalmentId,
-    summary: sentBack
-      ? `Edited a ${instalment.verificationStatus === "CONFIRMED" ? "confirmed" : "rejected"} payment for ${consultant}, instalment ${instalment.sequence}. It is pending verification again. Received ${formatMoney(amount, currency)}.`
-      : `Updated instalment ${instalment.sequence} for ${consultant}: received ${formatMoney(amount, currency)}${dateReceived ? ` on ${dateReceived}` : ""} (was ${formatMoney(before.amountReceivedCents, currency)})`,
-    before,
-    after: paymentSnapshot(updated),
+  const updated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.instalment.update({
+      where: { id: instalmentId },
+      data: {
+        amountReceivedCents: amount,
+        dateReceived: nextDate ? parseDateOnly(nextDate) : null,
+        method,
+        reference,
+        notes,
+        updatedById: actor.id,
+        verificationStatus,
+        recordedById: clearing ? null : amount > 0 && changed ? actor.id : instalment.recordedById,
+        recordedAt: clearing ? null : amount > 0 && changed ? new Date() : instalment.recordedAt,
+        verifiedById: resetReview ? null : instalment.verifiedById,
+        verifiedAt: resetReview ? null : instalment.verifiedAt,
+        rejectionReason: resetReview ? null : instalment.rejectionReason,
+      },
+      include: { proofs: true, recordedBy: { select: { id: true, name: true } }, verifiedBy: { select: { id: true, name: true } } },
+    });
+    await refreshPlanStatus(instalment.planId, tx);
+    await writeAudit(
+      {
+        actor,
+        action: "UPDATE",
+        entityType: "Payment",
+        entityId: instalmentId,
+        summary: sentBack
+          ? `Edited a ${instalment.verificationStatus === "CONFIRMED" ? "confirmed" : "rejected"} payment for ${consultant}, instalment ${instalment.sequence}. It is pending verification again. Received ${formatMoney(amount, currency)}.`
+          : `Updated instalment ${instalment.sequence} for ${consultant}: received ${formatMoney(amount, currency)}${dateReceived ? ` on ${dateReceived}` : ""} (was ${formatMoney(before.amountReceivedCents, currency)})`,
+        before,
+        after: paymentSnapshot(updated),
+      },
+      tx,
+    );
+    return updated;
   });
   await afterWrite();
   return toInstalmentView(updated);

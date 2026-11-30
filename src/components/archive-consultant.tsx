@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client-api";
 
@@ -26,7 +27,8 @@ export function ArchiveConsultant({ id, name, archived }: { id: string; name: st
   }
 
   return (
-    <Button variant="outline" disabled={pending} onClick={toggle}>
+    <Button variant={archived ? "outline" : "ghost"} disabled={pending} onClick={toggle} className={archived ? undefined : "text-muted-foreground hover:text-foreground"}>
+      {archived ? <ArchiveRestore /> : <Archive />}
       {archived ? "Restore profile" : "Archive profile"}
     </Button>
   );

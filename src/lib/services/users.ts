@@ -1,111 +1,461 @@
+import { randomInt } from "node:crypto";
 import bcrypt from "bcryptjs";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { assertCan } from "@/lib/permissions";
-import type { SessionUser } from "@/lib/session";
-import { userCreateSchema, userUpdateSchema } from "@/lib/validators";
+import {
+  assertCan,
+  can,
+  effectivePermissions,
+  holdsAll,
+  SUPER_ADMIN_ROLE_KEY,
+  type Action,
+} from "@/lib/permissions";
+import type { SessionUser } from "@/lib/session-user";
+import {
+  adminPasswordResetSchema,
+  passwordChangeSchema,
+  userCreateSchema,
+  userListQuerySchema,
+  userUpdateSchema,
+} from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
-import { NotFoundError, ValidationError } from "@/lib/errors";
-import { ROLE_LABELS } from "@/lib/permissions";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { EMAIL_TAKEN_MESSAGE, LAST_SUPER_ADMIN_MESSAGE, withFriendlyDbErrors } from "@/lib/db-errors";
+import { assertLoginAllowed, clearLoginFailures, LoginRateLimitError, recordLoginFailure } from "@/lib/auth-rate";
 
 const BCRYPT_ROUNDS = 12;
 
-function publicUser(user: {
+// Valid cost-12 hash of a random value nobody knows. authenticate() compares against it
+// when the account is missing or inactive so response time does not reveal which emails exist.
+const DUMMY_PASSWORD_HASH = "$2b$12$IzzC.770nl.8gNGzrznD4O99ItuOkrmg3NfzqxLZfpfzyEL8hxFne";
+
+type RoleLike = { id: string; key: string | null; name: string; permissions: readonly string[] };
+
+const userViewSelect = {
+  id: true,
+  name: true,
+  email: true,
+  active: true,
+  lastLoginAt: true,
+  mustChangePassword: true,
+  createdAt: true,
+  updatedAt: true,
+  roleId: true,
+  role: { select: { id: true, key: true, name: true, permissions: true } },
+  createdBy: { select: { id: true, name: true } },
+} satisfies Prisma.UserSelect;
+
+type UserRow = Prisma.UserGetPayload<{ select: typeof userViewSelect }>;
+
+export type UserView = {
   id: string;
-  email: string;
   name: string;
-  role: SessionUser["role"];
+  email: string;
   active: boolean;
-  createdAt: Date;
-}) {
+  lastLoginAt: string | null;
+  mustChangePassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+  role: { id: string; key: string | null; name: string; isSuperAdmin: boolean };
+  createdBy: { id: string; name: string } | null;
+  /** The signed-in user is looking at their own account. */
+  isSelf: boolean;
+  /** The signed-in user may edit, reset or deactivate this account (self-limits still apply). */
+  canManage: boolean;
+};
+
+function isSuperAdminRole(role: { key: string | null }) {
+  return role.key === SUPER_ADMIN_ROLE_KEY;
+}
+
+function missing(actor: SessionUser, role: RoleLike): Action[] {
+  return effectivePermissions(role).filter((action) => !actor.permissions.includes(action));
+}
+
+/**
+ * Whether `actor` may edit, reset or deactivate a user holding `targetRole`. Only a Super
+ * Admin manages Super Admins; anyone else only manages users whose role grants nothing
+ * beyond the actor's own permissions.
+ */
+export function canManageUserWithRole(actor: SessionUser, targetRole: RoleLike): boolean {
+  if (!can(actor, "user:manage")) return false;
+  if (isSuperAdminRole(targetRole)) return actor.isSuperAdmin;
+  if (actor.isSuperAdmin) return true;
+  return holdsAll(actor, effectivePermissions(targetRole));
+}
+
+/** Same rule for assigning a role to someone: never hand out more than you hold. */
+export function canAssignRole(actor: SessionUser, role: RoleLike): boolean {
+  return canManageUserWithRole(actor, role);
+}
+
+function assertCanManageUser(actor: SessionUser, target: { role: RoleLike }) {
+  assertCan(actor, "user:manage");
+  if (canManageUserWithRole(actor, target.role)) return;
+  if (isSuperAdminRole(target.role)) {
+    throw new ForbiddenError("Only a Super Admin can change a Super Admin's account");
+  }
+  throw new ForbiddenError("You can only manage users whose role has no permissions beyond your own");
+}
+
+function assertCanAssignRole(actor: SessionUser, role: RoleLike) {
+  if (canAssignRole(actor, role)) return;
+  if (isSuperAdminRole(role)) throw new ForbiddenError("Only a Super Admin can assign the Super Admin role");
+  throw new ForbiddenError(
+    `You cannot assign the ${role.name} role because it has permissions you do not have (${missing(actor, role).join(", ")})`,
+  );
+}
+
+function toUserView(actor: SessionUser, user: UserRow): UserView {
   return {
     id: user.id,
-    email: user.email,
     name: user.name,
-    role: user.role,
+    email: user.email,
     active: user.active,
+    lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+    mustChangePassword: user.mustChangePassword,
     createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+    role: { id: user.role.id, key: user.role.key, name: user.role.name, isSuperAdmin: isSuperAdminRole(user.role) },
+    createdBy: user.createdBy,
+    isSelf: user.id === actor.id,
+    canManage: canManageUserWithRole(actor, user.role),
   };
 }
 
-export async function createUser(actor: SessionUser, input: unknown) {
-  assertCan(actor.role, "user:manage");
+async function findRole(roleId: string) {
+  const role = await prisma.role.findUnique({
+    where: { id: roleId },
+    select: { id: true, key: true, name: true, permissions: true },
+  });
+  if (!role) throw new ValidationError("Choose a valid role");
+  return role;
+}
+
+async function otherActiveSuperAdmins(excludeUserId: string, db: Prisma.TransactionClient = prisma) {
+  return db.user.count({
+    where: { active: true, role: { key: SUPER_ADMIN_ROLE_KEY }, NOT: { id: excludeUserId } },
+  });
+}
+
+async function assertEmailFree(email: string, exceptUserId?: string) {
+  const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+  if (existing && existing.id !== exceptUserId) throw new ValidationError(EMAIL_TAKEN_MESSAGE);
+}
+
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+
+/** A random 16-character password that satisfies the password rules (letter + digit). */
+export function generateTemporaryPassword(): string {
+  for (;;) {
+    let value = "";
+    for (let i = 0; i < 16; i += 1) value += TEMP_PASSWORD_ALPHABET[randomInt(TEMP_PASSWORD_ALPHABET.length)];
+    if (/[A-Za-z]/.test(value) && /[0-9]/.test(value)) return value;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reads
+// ---------------------------------------------------------------------------
+
+export async function listUsers(actor: SessionUser, query: unknown = {}): Promise<UserView[]> {
+  assertCan(actor, "user:view");
+  const filters = userListQuerySchema.parse(query);
+  const where: Prisma.UserWhereInput = {};
+  if (filters.q) {
+    where.OR = [
+      { name: { contains: filters.q, mode: "insensitive" } },
+      { email: { contains: filters.q, mode: "insensitive" } },
+    ];
+  }
+  if (filters.roleId) where.roleId = filters.roleId;
+  if (filters.status === "active") where.active = true;
+  if (filters.status === "inactive") where.active = false;
+  const users = await prisma.user.findMany({
+    where,
+    orderBy: [{ active: "desc" }, { name: "asc" }],
+    select: userViewSelect,
+  });
+  return users.map((user) => toUserView(actor, user));
+}
+
+export async function getUser(actor: SessionUser, id: string): Promise<UserView> {
+  assertCan(actor, "user:view");
+  const user = await prisma.user.findUnique({ where: { id }, select: userViewSelect });
+  if (!user) throw new NotFoundError("User not found");
+  return toUserView(actor, user);
+}
+
+// ---------------------------------------------------------------------------
+// Writes (user:manage)
+// ---------------------------------------------------------------------------
+
+export async function createUser(actor: SessionUser, input: unknown): Promise<UserView> {
+  assertCan(actor, "user:manage");
   const data = userCreateSchema.parse(input);
-  const email = data.email.toLowerCase();
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) throw new ValidationError("Someone with that email already has an account");
+  const role = await findRole(data.roleId);
+  assertCanAssignRole(actor, role);
+  await assertEmailFree(data.email);
   const passwordHash = await bcrypt.hash(data.password, BCRYPT_ROUNDS);
-  const created = await prisma.user.create({
-    data: {
-      name: data.name,
-      email,
-      role: data.role,
-      passwordHash,
-      invitedById: actor.id,
-    },
-  });
-  await writeAudit({
-    actor,
-    action: "CREATE",
-    entityType: "User",
-    entityId: created.id,
-    summary: `Invited ${created.email} as ${ROLE_LABELS[created.role]}`,
-    after: { email: created.email, name: created.name, role: created.role },
-  });
-  return publicUser(created);
+  const created = await withFriendlyDbErrors(() =>
+    prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: data.name,
+          email: data.email,
+          roleId: role.id,
+          passwordHash,
+          mustChangePassword: data.mustChangePassword ?? true,
+          createdById: actor.id,
+        },
+        select: userViewSelect,
+      });
+      await writeAudit(
+        {
+          actor,
+          action: "CREATE",
+          entityType: "User",
+          entityId: created.id,
+          summary: `Created ${created.email} as ${role.name}`,
+          after: { name: created.name, email: created.email, role: role.name, active: created.active },
+        },
+        tx,
+      );
+      return created;
+    }),
+  );
+  return toUserView(actor, created);
 }
 
-export async function updateUser(actor: SessionUser, id: string, input: unknown) {
-  assertCan(actor.role, "user:manage");
+export async function updateUser(actor: SessionUser, id: string, input: unknown): Promise<UserView> {
+  assertCan(actor, "user:manage");
   const data = userUpdateSchema.parse(input);
-  const existing = await prisma.user.findUnique({ where: { id } });
+  const existing = await prisma.user.findUnique({ where: { id }, select: userViewSelect });
   if (!existing) throw new NotFoundError("User not found");
+  assertCanManageUser(actor, existing);
+  const isSelf = actor.id === id;
 
-  if (actor.id === id && data.active === false) {
-    throw new ValidationError("You cannot deactivate your own account");
+  const roleChanged = data.roleId !== undefined && data.roleId !== existing.roleId;
+  let nextRole: RoleLike = existing.role;
+  if (roleChanged) {
+    if (isSelf) throw new ValidationError("You cannot change your own role");
+    nextRole = await findRole(data.roleId!);
+    assertCanAssignRole(actor, nextRole);
   }
-  if (actor.id === id && data.role && data.role !== "ADMIN") {
-    throw new ValidationError("You cannot remove your own admin access");
-  }
-  if (existing.role === "ADMIN" && (data.role && data.role !== "ADMIN" || data.active === false)) {
-    const otherAdmins = await prisma.user.count({
-      where: { role: "ADMIN", active: true, NOT: { id } },
-    });
-    if (otherAdmins === 0) {
-      throw new ValidationError("Keep at least one active admin");
-    }
-  }
+  const activeChanged = data.active !== undefined && data.active !== existing.active;
+  if (activeChanged && isSelf) throw new ValidationError("You cannot deactivate your own account");
+  const nameChanged = data.name !== undefined && data.name !== existing.name;
+  const emailChanged = data.email !== undefined && data.email !== existing.email;
+  if (emailChanged) await assertEmailFree(data.email!, id);
 
-  const password = data.password?.trim();
-  const updated = await prisma.user.update({
-    where: { id },
-    data: {
-      name: data.name,
-      role: data.role,
-      active: data.active,
-      passwordHash: password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : undefined,
-    },
-  });
-  await writeAudit({
-    actor,
-    action: "UPDATE",
-    entityType: "User",
-    entityId: id,
-    summary: `Updated account ${updated.email}`,
-    before: { name: existing.name, role: existing.role, active: existing.active },
-    after: { name: updated.name, role: updated.role, active: updated.active, passwordReset: Boolean(password) },
-  });
-  return publicUser(updated);
+  const losesSuperAdmin =
+    isSuperAdminRole(existing.role) &&
+    existing.active &&
+    ((activeChanged && data.active === false) || (roleChanged && !isSuperAdminRole(nextRole)));
+  if (losesSuperAdmin && (await otherActiveSuperAdmins(id)) === 0) {
+    throw new ValidationError(LAST_SUPER_ADMIN_MESSAGE);
+  }
+  if (!roleChanged && !activeChanged && !nameChanged && !emailChanged) return toUserView(actor, existing);
+
+  // A new role or a deactivation signs the person out everywhere.
+  const revokeSessions = roleChanged || (activeChanged && data.active === false);
+  const updated = await withFriendlyDbErrors(() =>
+    prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data: {
+          name: nameChanged ? data.name : undefined,
+          email: emailChanged ? data.email : undefined,
+          roleId: roleChanged ? nextRole.id : undefined,
+          active: activeChanged ? data.active : undefined,
+          sessionVersion: revokeSessions ? { increment: 1 } : undefined,
+        },
+        select: userViewSelect,
+      });
+      if (nameChanged || emailChanged || roleChanged) {
+        const before: Record<string, string> = {};
+        const after: Record<string, string> = {};
+        if (nameChanged) [before.name, after.name] = [existing.name, updated.name];
+        if (emailChanged) [before.email, after.email] = [existing.email, updated.email];
+        if (roleChanged) [before.role, after.role] = [existing.role.name, updated.role.name];
+        await writeAudit(
+          {
+            actor,
+            action: "UPDATE",
+            entityType: "User",
+            entityId: id,
+            summary: roleChanged
+              ? `Changed ${updated.email} from ${existing.role.name} to ${updated.role.name}`
+              : `Updated account ${updated.email}`,
+            before,
+            after,
+          },
+          tx,
+        );
+      }
+      if (activeChanged) {
+        await writeAudit(
+          {
+            actor,
+            action: updated.active ? "ACTIVATE" : "DEACTIVATE",
+            entityType: "User",
+            entityId: id,
+            summary: `${updated.active ? "Reactivated" : "Deactivated"} ${updated.email}`,
+            before: { active: existing.active },
+            after: { active: updated.active },
+          },
+          tx,
+        );
+      }
+      return updated;
+    }),
+  );
+  return toUserView(actor, updated);
 }
 
-export async function authenticate(email: string, password: string) {
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
-  if (!user || !user.active) return null;
+/**
+ * Admin password reset. Body { password } sets a chosen password; { generate: true }
+ * creates one and returns it once. Either way the person must change it at next sign-in
+ * and every existing session ends.
+ */
+export async function resetUserPassword(
+  actor: SessionUser,
+  id: string,
+  input: unknown,
+): Promise<{ user: UserView; temporaryPassword?: string }> {
+  assertCan(actor, "user:manage");
+  const data = adminPasswordResetSchema.parse(input);
+  if (actor.id === id) throw new ValidationError("Use your account page to change your own password");
+  const existing = await prisma.user.findUnique({ where: { id }, select: userViewSelect });
+  if (!existing) throw new NotFoundError("User not found");
+  assertCanManageUser(actor, existing);
+  const generated = "generate" in data;
+  const password = generated ? generateTemporaryPassword() : data.password;
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const updated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
+      where: { id },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+      select: userViewSelect,
+    });
+    await writeAudit(
+      {
+        actor,
+        action: "PASSWORD_RESET",
+        entityType: "User",
+        entityId: id,
+        summary: `Reset the password for ${updated.email}`,
+        after: { generated, mustChangePassword: true },
+      },
+      tx,
+    );
+    return updated;
+  });
+  return { user: toUserView(actor, updated), ...(generated ? { temporaryPassword: password } : {}) };
+}
+
+/**
+ * Self-service password change. Verifies the current password (rate limited like sign-in),
+ * clears mustChangePassword and ends every other session. Returns the new session version
+ * so the caller can re-issue this device's cookie.
+ */
+export async function changeOwnPassword(actor: SessionUser, input: unknown): Promise<{ sessionVersion: number }> {
+  const data = passwordChangeSchema.parse(input);
+  const limitKey = `password-change:${actor.id}`;
+  try {
+    await assertLoginAllowed(limitKey);
+  } catch (error) {
+    if (error instanceof LoginRateLimitError) throw new ValidationError(error.message);
+    throw error;
+  }
+  const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { passwordHash: true, active: true } });
+  if (!user || !user.active) throw new NotFoundError("User not found");
+  if (!(await bcrypt.compare(data.currentPassword, user.passwordHash))) {
+    await recordLoginFailure(limitKey);
+    throw new ValidationError("Your current password is incorrect");
+  }
+  await clearLoginFailures(limitKey);
+  const passwordHash = await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS);
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
+      where: { id: actor.id },
+      data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
+      select: { sessionVersion: true },
+    });
+    await writeAudit(
+      {
+        actor,
+        action: "PASSWORD_CHANGE",
+        entityType: "User",
+        entityId: actor.id,
+        summary: `${actor.email} changed their password`,
+      },
+      tx,
+    );
+    return updated;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sign-in / sign-out
+// ---------------------------------------------------------------------------
+
+export type AuthenticatedUser = {
+  id: string;
+  email: string;
+  name: string;
+  roleName: string;
+  sessionVersion: number;
+  mustChangePassword: boolean;
+};
+
+export async function authenticate(email: string, password: string): Promise<AuthenticatedUser | null> {
+  const user = await prisma.user.findUnique({
+    where: { email: email.toLowerCase().trim() },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      active: true,
+      passwordHash: true,
+      sessionVersion: true,
+      mustChangePassword: true,
+      role: { select: { name: true } },
+    },
+  });
+  if (!user || !user.active) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+    return null;
+  }
   const match = await bcrypt.compare(password, user.passwordHash);
   if (!match) return null;
   return {
     id: user.id,
     email: user.email,
     name: user.name,
-    role: user.role,
-  } satisfies SessionUser;
+    roleName: user.role.name,
+    sessionVersion: user.sessionVersion,
+    mustChangePassword: user.mustChangePassword,
+  };
+}
+
+export async function recordLogin(user: AuthenticatedUser): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    await writeAudit(
+      { actor: user, action: "LOGIN", entityType: "User", entityId: user.id, summary: `${user.email} signed in` },
+      tx,
+    );
+  });
+}
+
+/** Logout: bumping sessionVersion revokes this token (and any copy of it) server-side. */
+export async function endSessions(user: SessionUser): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: user.id }, data: { sessionVersion: { increment: 1 } } });
+    await writeAudit(
+      { actor: user, action: "LOGOUT", entityType: "User", entityId: user.id, summary: `${user.email} signed out` },
+      tx,
+    );
+  });
 }

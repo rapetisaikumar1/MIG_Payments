@@ -3,15 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-
-enum Role {
-  ADMIN
-  ACCOUNTS_MANAGER
-  ACCOUNTS_STAFF
-  VIEWER
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Currency {
@@ -40,23 +34,50 @@ enum VerificationStatus {
   REJECTED
 }
 
+// A named set of permissions. System roles (key set) are created by migrations and can
+// never be deleted or re-keyed (enforced by a database trigger). Custom roles have key = null.
+// "permissions" holds permission ids from src/lib/permissions.ts; the Super Admin role's
+// effective permissions are computed in code (always every permission).
+model Role {
+  id          String   @id @default(cuid())
+  key         String?  @unique
+  name        String   @unique
+  description String   @default("")
+  permissions String[] @default([])
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  // Plain column (no foreign key) so removing or truncating users never touches roles.
+  createdById String?
+  users       User[]
+}
+
 model User {
-  id           String     @id @default(cuid())
-  email        String     @unique
-  name         String
-  passwordHash String
-  role         Role
-  active       Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  invitedById  String?
-  invitedBy        User?          @relation("UserInvites", fields: [invitedById], references: [id])
-  invitees         User[]         @relation("UserInvites")
-  auditLogs        AuditLog[]
-  recordedPayments Instalment[]   @relation("PaymentRecorder")
-  verifiedPayments Instalment[]   @relation("PaymentVerifier")
-  uploadedProofs   PaymentProof[]
-  closedPlans      PaymentPlan[]  @relation("PlanCloser")
+  id                 String         @id @default(cuid())
+  email              String         @unique
+  name               String
+  passwordHash       String
+  roleId             String
+  role               Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  active             Boolean        @default(true)
+  lastLoginAt        DateTime?
+  mustChangePassword Boolean        @default(false)
+  // Bumped on logout, password change/reset, deactivation and role change. Session
+  // tokens carry the version they were issued with; a mismatch signs the user out.
+  sessionVersion     Int            @default(0)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  createdById        String?
+  createdBy          User?          @relation("UserCreator", fields: [createdById], references: [id])
+  createdUsers       User[]         @relation("UserCreator")
+  auditLogs          AuditLog[]
+  recordedPayments   Instalment[]   @relation("PaymentRecorder")
+  verifiedPayments   Instalment[]   @relation("PaymentVerifier")
+  uploadedProofs     PaymentProof[]
+  closedPlans        PaymentPlan[]  @relation("PlanCloser")
+
+  @@index([createdById])
+  @@index([roleId])
 }
 
 model Consultant {
@@ -77,76 +98,80 @@ model Consultant {
 }
 
 model PaymentPlan {
-  id               String       @id @default(cuid())
+  id               String         @id @default(cuid())
   consultantId     String
-  consultant       Consultant   @relation(fields: [consultantId], references: [id], onDelete: Cascade)
+  consultant       Consultant     @relation(fields: [consultantId], references: [id], onDelete: Cascade)
   label            String
   totalAmountCents Int
   currency         Currency
-  firstPaymentDate DateTime     @db.Date
-  status           PlanStatus   @default(ACTIVE)
+  firstPaymentDate DateTime       @db.Date
+  status           PlanStatus     @default(ACTIVE)
   notes            String?
   closureReason    ClosureReason?
   closureNotes     String?
-  closureDate      DateTime?    @db.Date
+  closureDate      DateTime?      @db.Date
   closedById       String?
-  closedBy         User?        @relation("PlanCloser", fields: [closedById], references: [id])
+  closedBy         User?          @relation("PlanCloser", fields: [closedById], references: [id])
   closedAt         DateTime?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
   createdById      String?
   instalments      Instalment[]
 
   @@index([consultantId])
   @@index([status])
+  @@index([closedById])
 }
 
 model Instalment {
-  id                  String      @id @default(cuid())
+  id                  String             @id @default(cuid())
   planId              String
-  plan                PaymentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  plan                PaymentPlan        @relation(fields: [planId], references: [id], onDelete: Cascade)
   sequence            Int
-  dueDate             DateTime    @db.Date
+  dueDate             DateTime           @db.Date
   amountDueCents      Int
-  amountReceivedCents Int         @default(0)
-  dateReceived        DateTime?   @db.Date
+  amountReceivedCents Int                @default(0)
+  dateReceived        DateTime?          @db.Date
   method              String?
   reference           String?
-  waived               Boolean            @default(false)
-  notes                String?
-  verificationStatus   VerificationStatus @default(NONE)
-  recordedById         String?
-  recordedBy           User?              @relation("PaymentRecorder", fields: [recordedById], references: [id])
-  recordedAt           DateTime?
-  verifiedById         String?
-  verifiedBy           User?              @relation("PaymentVerifier", fields: [verifiedById], references: [id])
-  verifiedAt           DateTime?
-  rejectionReason      String?
-  updatedAt            DateTime           @updatedAt
-  updatedById          String?
-  proofs               PaymentProof[]
+  waived              Boolean            @default(false)
+  notes               String?
+  verificationStatus  VerificationStatus @default(NONE)
+  recordedById        String?
+  recordedBy          User?              @relation("PaymentRecorder", fields: [recordedById], references: [id])
+  recordedAt          DateTime?
+  verifiedById        String?
+  verifiedBy          User?              @relation("PaymentVerifier", fields: [verifiedById], references: [id])
+  verifiedAt          DateTime?
+  rejectionReason     String?
+  updatedAt           DateTime           @updatedAt
+  updatedById         String?
+  proofs              PaymentProof[]
 
   @@unique([planId, sequence])
   @@index([dueDate])
   @@index([dateReceived])
-  @@index([verificationStatus])
+  @@index([verificationStatus, recordedAt])
+  @@index([recordedById])
+  @@index([verifiedById])
 }
 
 model PaymentProof {
-  id            String     @id @default(cuid())
-  instalmentId  String
-  instalment    Instalment @relation(fields: [instalmentId], references: [id], onDelete: Cascade)
-  originalName  String
-  contentType   String
-  sizeBytes     Int
-  storageKey    String     @unique
-  driveFileId   String?
-  driveUrl      String?
-  uploadedById  String
-  uploadedBy    User       @relation(fields: [uploadedById], references: [id])
-  createdAt     DateTime   @default(now())
+  id           String     @id @default(cuid())
+  instalmentId String
+  instalment   Instalment @relation(fields: [instalmentId], references: [id], onDelete: Cascade)
+  originalName String
+  contentType  String
+  sizeBytes    Int
+  storageKey   String     @unique
+  driveFileId  String?
+  driveUrl     String?
+  uploadedById String
+  uploadedBy   User       @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime   @default(now())
 
   @@index([instalmentId])
+  @@index([uploadedById])
 }
 
 model AuditLog {
@@ -165,25 +190,32 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entityType, entityId])
+  @@index([actorId])
 }
 
 model SyncJob {
-  id         String   @id @default(cuid())
-  kind       String
-  attempts   Int      @default(0)
-  lastError  String?
-  status     String   @default("pending")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id        String   @id @default(cuid())
+  kind      String
+  attempts  Int      @default(0)
+  lastError String?
+  status    String   @default("pending")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([status, createdAt])
 }
 
 model SyncState {
-  id            Int       @id @default(1)
-  lastAttemptAt DateTime?
-  lastSuccessAt DateTime?
-  lastBackupAt  DateTime?
-  lastError     String?
+  id              Int       @id @default(1)
+  lastAttemptAt   DateTime?
+  lastSuccessAt   DateTime?
+  lastBackupAt    DateTime?
+  lastError       String?
   lastBackupError String?
+}
+
+model LoginAttempt {
+  key     String   @id
+  count   Int
+  resetAt DateTime
 }

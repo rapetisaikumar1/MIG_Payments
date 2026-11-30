@@ -1,12 +1,16 @@
 import { json } from "@/lib/http";
 import { runBackup } from "@/lib/google/sync";
+import { authorizeCron } from "../authorize";
 
-export async function POST(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return json({ error: "CRON_SECRET is not configured" }, 503);
-  if (request.headers.get("authorization") !== `Bearer ${secret}`) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+export const maxDuration = 60;
+
+async function handle(request: Request) {
+  const denied = authorizeCron(request);
+  if (denied) return denied;
   const result = await runBackup();
   return json(result, result.status === "error" ? 502 : 200);
 }
+
+// Vercel Cron issues GET; POST is kept for manual/external triggers.
+export const GET = handle;
+export const POST = handle;

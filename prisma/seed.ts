@@ -3,35 +3,77 @@ import { PrismaClient, type Currency } from "@prisma/client";
 import { addMonthsISO, parseDateOnly, todayISO } from "../src/lib/dates";
 import { generateSchedule } from "../src/lib/schedule";
 import { solidPng } from "../src/lib/storage/solid-png";
-import { LocalProofStorage } from "../src/lib/storage/proof-storage";
+import { getProofStorage } from "../src/lib/storage/proof-storage";
 
 const prisma = new PrismaClient();
 
 const DEMO_PASSWORD = "MigDemo123!";
 
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"]);
+
+// The seed resets the admin and demo passwords and replaces demo data, so it only runs
+// against a local database unless SEED_ALLOW_REMOTE=true is set explicitly.
+function seedTargetAllowed(): boolean {
+  if (process.env.SEED_ALLOW_REMOTE === "true") return true;
+  let host = "";
+  try {
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    const socketHost = url.searchParams.get("host");
+    host = socketHost?.startsWith("/") ? "localhost" : socketHost || url.hostname;
+  } catch {
+    host = "";
+  }
+  if (LOCAL_HOSTS.has(host.toLowerCase())) return true;
+  console.error(
+    `Refusing to seed: DATABASE_URL points at ${host ? `"${host}"` : "an unrecognised host"}, which is not a local database.\n` +
+      "The seed resets the admin and demo passwords and replaces demo data.\n" +
+      "If you really mean to seed this database, run it again with SEED_ALLOW_REMOTE=true.",
+  );
+  return false;
+}
+
 async function main() {
+  if (!seedTargetAllowed()) {
+    process.exitCode = 1;
+    return;
+  }
   const adminEmail = (process.env.ADMIN_EMAIL || "admin@mig.example").toLowerCase();
   const adminName = process.env.ADMIN_NAME || "Amina Rahman";
   const adminPassword = process.env.ADMIN_PASSWORD || "Admin12345!";
   const adminHash = await bcrypt.hash(adminPassword, 12);
   const demoHash = await bcrypt.hash(DEMO_PASSWORD, 12);
 
+  // System roles are created by the rbac_roles migration; look them up by key.
+  const roles = await prisma.role.findMany({ where: { key: { not: null } } });
+  const roleId = (key: string) => {
+    const role = roles.find((item) => item.key === key);
+    if (!role) throw new Error(`System role ${key} is missing. Run \`prisma migrate deploy\` first.`);
+    return role.id;
+  };
+
   const admin = await prisma.user.upsert({
     where: { email: adminEmail },
-    update: { name: adminName, passwordHash: adminHash, role: "ADMIN", active: true },
-    create: { email: adminEmail, name: adminName, passwordHash: adminHash, role: "ADMIN" },
+    update: { name: adminName, passwordHash: adminHash, roleId: roleId("SUPER_ADMIN"), active: true },
+    create: { email: adminEmail, name: adminName, passwordHash: adminHash, roleId: roleId("SUPER_ADMIN") },
   });
 
   const demoUsers = [
-    { email: "manager@mig.example", name: "Daniel Cho", role: "ACCOUNTS_MANAGER" as const },
-    { email: "staff@mig.example", name: "Priya Singh", role: "ACCOUNTS_STAFF" as const },
-    { email: "viewer@mig.example", name: "Owen Brooks", role: "VIEWER" as const },
+    { email: "manager@mig.example", name: "Daniel Cho", roleKey: "ADMIN" },
+    { email: "staff@mig.example", name: "Priya Singh", roleKey: "ACCOUNTS_STAFF" },
+    { email: "viewer@mig.example", name: "Owen Brooks", roleKey: "VIEWER" },
   ];
-  for (const user of demoUsers) {
+  for (const { roleKey, ...user } of demoUsers) {
     await prisma.user.upsert({
       where: { email: user.email },
-      update: { name: user.name, role: user.role, passwordHash: demoHash, active: true, invitedById: admin.id },
-      create: { ...user, passwordHash: demoHash, invitedById: admin.id },
+      update: {
+        name: user.name,
+        roleId: roleId(roleKey),
+        passwordHash: demoHash,
+        active: true,
+        mustChangePassword: false,
+        createdById: admin.id,
+      },
+      create: { ...user, roleId: roleId(roleKey), passwordHash: demoHash, createdById: admin.id },
     });
   }
 
@@ -241,7 +283,7 @@ async function main() {
   if (proofInstalment) {
     const bytes = solidPng();
     const storageKey = `${proofInstalment.id}/seedreceipt01.png`;
-    await new LocalProofStorage().put(storageKey, bytes);
+    await getProofStorage().put(storageKey, bytes);
     await prisma.paymentProof.create({
       data: {
         instalmentId: proofInstalment.id,

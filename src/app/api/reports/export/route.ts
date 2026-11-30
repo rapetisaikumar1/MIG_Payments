@@ -6,7 +6,7 @@ import { reportToCsv, runReport } from "@/lib/queries";
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("report:view");
+    await requirePermission("report:export");
     const url = new URL(request.url);
     const filters = filtersFromSearch(url.searchParams);
     const report = await runReport(filters);

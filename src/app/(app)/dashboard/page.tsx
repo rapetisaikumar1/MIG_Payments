@@ -1,14 +1,15 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, Info, TriangleAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { QuickUpdateTable } from "@/components/quick-update-table";
 import { Money } from "@/components/money";
+import { StatCard, StatGrid } from "@/components/stat-card";
 import { currentMonthISO, formatMonthLabel, shiftMonth, todayISO } from "@/lib/dates";
 import { listMonthInstalments } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { getSession } from "@/lib/session";
-import { cn } from "cn";
+import { requirePagePermission } from "@/lib/session";
 
 export const metadata = { title: "This month" };
 
@@ -19,9 +20,9 @@ export default async function DashboardPage({
 }) {
   const params = await searchParams;
   const requested = params.month && /^\d{4}-\d{2}$/.test(params.month) ? params.month : currentMonthISO();
+  const user = await requirePagePermission("dashboard:view");
   const rows = await listMonthInstalments(requested);
-  const user = await getSession();
-  const canRecord = user ? can(user.role, "payment:record") : false;
+  const canRecord = user ? can(user, "payment:record") : false;
   const totals = { USD: 0, CAD: 0, receivedUSD: 0, receivedCAD: 0, missed: 0 };
   for (const row of rows) {
     if (row.currency === "USD") {
@@ -41,57 +42,63 @@ export default async function DashboardPage({
         title={formatMonthLabel(requested)}
         description="Every instalment due this month. Record a receipt here without opening each consultant."
         actions={
-          <div className="flex items-center gap-2">
+          <nav aria-label="Month" className="flex items-center gap-1.5">
             <Link
               href={`/dashboard?month=${shiftMonth(requested, -1)}`}
-              className={cn(buttonVariants({ variant: "outline", size: "icon" }))}
+              className={buttonVariants({ variant: "outline", size: "icon" })}
               aria-label="Previous month"
             >
               <ChevronLeft />
             </Link>
-            <Link
-              href={`/dashboard?month=${currentMonthISO()}`}
-              className={cn(buttonVariants({ variant: "outline", className: "h-8" }))}
-            >
+            <Link href={`/dashboard?month=${currentMonthISO()}`} className={buttonVariants({ variant: "outline" })}>
               Today
             </Link>
             <Link
               href={`/dashboard?month=${shiftMonth(requested, 1)}`}
-              className={cn(buttonVariants({ variant: "outline", size: "icon" }))}
+              className={buttonVariants({ variant: "outline", size: "icon" })}
               aria-label="Next month"
             >
               <ChevronRight />
             </Link>
-          </div>
+          </nav>
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <article className="rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-          <p className="text-xs text-muted-foreground uppercase">Due · USD</p>
-          <p className="font-display text-2xl">
-            <Money cents={totals.USD} currency="USD" />
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Received <Money cents={totals.receivedUSD} currency="USD" />
-          </p>
-        </article>
-        <article className="rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-          <p className="text-xs text-muted-foreground uppercase">Due · CAD</p>
-          <p className="font-display text-2xl">
-            <Money cents={totals.CAD} currency="CAD" />
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Received <Money cents={totals.receivedCAD} currency="CAD" />
-          </p>
-        </article>
-        <article className="rounded-2xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-          <p className="text-xs text-muted-foreground uppercase">Missed in this month</p>
-          <p className="font-display text-2xl">{totals.missed}</p>
-          <p className="text-xs text-muted-foreground">{rows.length} instalments on the list</p>
-        </article>
-      </div>
+      <StatGrid className="mb-6 sm:grid-cols-3 xl:grid-cols-3">
+        <StatCard
+          label="Due · USD"
+          value={<Money cents={totals.USD} currency="USD" />}
+          icon={CalendarClock}
+          tone="info"
+          hint={
+            <>
+              Received <Money cents={totals.receivedUSD} currency="USD" />
+            </>
+          }
+        />
+        <StatCard
+          label="Due · CAD"
+          value={<Money cents={totals.CAD} currency="CAD" />}
+          icon={CalendarClock}
+          tone="info"
+          hint={
+            <>
+              Received <Money cents={totals.receivedCAD} currency="CAD" />
+            </>
+          }
+        />
+        <StatCard
+          label="Missed in this month"
+          value={String(totals.missed)}
+          icon={TriangleAlert}
+          tone={totals.missed ? "danger" : "default"}
+          hint={`${rows.length} instalments on the list`}
+        />
+      </StatGrid>
       {!canRecord ? (
-        <p className="mb-3 text-sm text-muted-foreground">You can review this month. Recording payments needs an accounts role.</p>
+        <Alert variant="info" className="mb-4">
+          <Info />
+          <AlertDescription>You can review this month. Recording payments needs an accounts role.</AlertDescription>
+        </Alert>
       ) : null}
       <QuickUpdateTable rows={rows} canRecord={canRecord} today={todayISO()} />
     </div>

@@ -1,16 +1,17 @@
 import { notFound, redirect } from "next/navigation";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { PlanBuilder } from "@/components/plan-builder";
 import { addMonthsISO, todayISO } from "@/lib/dates";
 import { getConsultant } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { getSession } from "@/lib/session";
+import { requirePageUser } from "@/lib/session";
 
 export const metadata = { title: "New payment plan" };
 
 export default async function NewPlanPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await getSession();
-  if (!user || !can(user.role, "plan:create")) redirect("/consultants");
+  const user = await requirePageUser();
+  if (!can(user, "plan:create")) redirect("/consultants");
   const { id } = await params;
   const consultant = await getConsultant(id);
   if (!consultant) notFound();
@@ -18,7 +19,14 @@ export default async function NewPlanPage({ params }: { params: Promise<{ id: st
   return (
     <div>
       <PageHeader
-        eyebrow={consultant.name}
+        eyebrow={
+          <Breadcrumbs
+            items={[
+              { label: "Consultants", href: "/consultants" },
+              { label: consultant.name, href: `/consultants/${consultant.id}` },
+            ]}
+          />
+        }
         title="New payment plan"
         description={`Build an even monthly schedule in ${consultant.currency}, then adjust any row. The remainder of a split goes on the last instalment.`}
       />
