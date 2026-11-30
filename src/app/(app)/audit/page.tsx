@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import Form from "next/form";
 import { History, SearchX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -73,7 +74,7 @@ export default async function AuditPage({
       />
       <DataTableShell
         toolbar={
-          <form className="grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_minmax(0,0.9fr)_minmax(0,0.9fr)_auto] lg:items-end" action="/audit">
+          <Form className="grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))_minmax(0,0.9fr)_minmax(0,0.9fr)_auto] lg:items-end" action="/audit">
             <FormField label="Search" htmlFor="audit-q" className="col-span-2 lg:col-span-1">
               <SearchInput
                 id="audit-q"
@@ -129,7 +130,7 @@ export default async function AuditPage({
                 </a>
               ) : null}
             </div>
-          </form>
+          </Form>
         }
         footer={
           entries.length ? (

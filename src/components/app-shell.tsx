@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import {
   CalendarCheck,
   ChevronsUpDown,
@@ -10,6 +11,7 @@ import {
   FileBarChart,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   RefreshCw,
@@ -133,7 +135,6 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
 
   const groups = buildNav(pendingVerification)
@@ -141,10 +142,20 @@ export function AppShell({
     .filter((group) => group.items.length > 0);
   const showSync = can(user, "sync:run");
 
+  const [signingOut, setSigningOut] = useState(false);
+
   async function signOut() {
-    await send("/api/auth/logout", "POST");
-    router.push("/login");
-    router.refresh();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await send("/api/auth/logout", "POST");
+      // A full page load clears every page this browser tab has cached for the
+      // signed-out user, and costs one request instead of a push plus a refresh.
+      window.location.replace("/login");
+    } catch (error) {
+      setSigningOut(false);
+      toast.error(error instanceof Error ? error.message : "Could not sign out. Try again.");
+    }
   }
 
   const close = () => setOpen(false);
@@ -242,9 +253,9 @@ export function AppShell({
               Change password
             </DropdownMenuLinkItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={signOut}>
-              <LogOut />
-              Sign out
+            <DropdownMenuItem onClick={signOut} disabled={signingOut}>
+              {signingOut ? <Loader2 className="animate-spin" /> : <LogOut />}
+              {signingOut ? "Signing out…" : "Sign out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -272,6 +283,18 @@ export function AppShell({
         </header>
         <main className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
+      {signingOut ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-background/70 backdrop-blur-[2px] animate-in fade-in-0 duration-150"
+        >
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-4 py-3 text-sm font-medium shadow-md">
+            <Loader2 className="size-4 animate-spin text-primary" aria-hidden />
+            Signing out…
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

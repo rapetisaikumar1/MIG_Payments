@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import type { Currency } from "@prisma/client";
 import { Plus, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -51,7 +52,7 @@ export default async function ConsultantsPage({
       />
       <DataTableShell
         toolbar={
-          <form className={toolbarClasses} action="/consultants">
+          <Form className={toolbarClasses} action="/consultants">
             <SearchInput
               name="q"
               defaultValue={params.q ?? ""}
@@ -82,7 +83,7 @@ export default async function ConsultantsPage({
             <Button variant="outline" type="submit" className="sm:ml-auto">
               Filter
             </Button>
-          </form>
+          </Form>
         }
         footer={
           consultants.length ? (

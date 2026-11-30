@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import { Download, SearchX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -130,7 +131,7 @@ export default async function ReportsPage({
       <DataTableShell
         className="mt-6"
         toolbar={
-          <form className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.5fr)_auto] lg:items-end" action="/reports">
+          <Form className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.5fr)_auto] lg:items-end" action="/reports">
             <input type="hidden" name="view" value={filters.view} />
             <FormField label="From" htmlFor="report-from">
               <Input id="report-from" type="date" name="from" defaultValue={filters.from ?? ""} />
@@ -167,7 +168,7 @@ export default async function ReportsPage({
             <Button type="submit" variant="outline" className="col-span-2 lg:col-span-1">
               Filter
             </Button>
-          </form>
+          </Form>
         }
         footer={
           report.rows.length ? (
