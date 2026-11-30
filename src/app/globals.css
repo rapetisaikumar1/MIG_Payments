@@ -190,3 +190,35 @@
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum", "cv11", "ss03";
 }
+
+/* Top navigation progress bar (src/components/navigation-progress.tsx). */
+.nav-progress-bar {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: var(--primary);
+  box-shadow: 0 0 6px color-mix(in oklab, var(--primary) 55%, transparent);
+}
+.nav-progress-loading {
+  animation: nav-progress-grow 10s cubic-bezier(0.08, 0.82, 0.17, 1) forwards;
+}
+.nav-progress-done {
+  transform: scaleX(1);
+  opacity: 0;
+  transition:
+    transform 150ms ease-out,
+    opacity 250ms ease-in 100ms;
+}
+@keyframes nav-progress-grow {
+  from {
+    transform: scaleX(0.04);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-loading {
+    animation-duration: 0.01ms;
+  }
+}

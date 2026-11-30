@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import type { Currency } from "@prisma/client";
 import { CircleCheck, CircleX, Hourglass, Inbox, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -86,7 +87,7 @@ export default async function VerificationPage({
         title="Queue"
         actions={<Badge variant="secondary">{queue.rows.length}</Badge>}
         toolbar={
-          <form className={toolbarClasses} action="/verification">
+          <Form className={toolbarClasses} action="/verification">
             <NativeSelect name="status" defaultValue={status} aria-label="Verification status" className="w-full sm:w-auto" selectClassName="w-full">
               <option value="PENDING">Pending verification</option>
               <option value="CONFIRMED">Confirmed</option>
@@ -102,7 +103,7 @@ export default async function VerificationPage({
             <Button type="submit" variant="outline">
               Filter
             </Button>
-          </form>
+          </Form>
         }
       >
         {queue.rows.length === 0 ? (

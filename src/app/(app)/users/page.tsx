@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Form from "next/form";
 import { KeyRound, SearchX, UserCheck, UserX, Users } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -79,7 +80,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <UserActionsProvider assignableRoles={assignableRoles}>
         <DataTableShell
           toolbar={
-            <form action="/users" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <Form action="/users" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <label htmlFor="users-q" className="sr-only">
                 Search users
               </label>
@@ -115,7 +116,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </Link>
                 ) : null}
               </div>
-            </form>
+            </Form>
           }
           footer={
             users.length ? (

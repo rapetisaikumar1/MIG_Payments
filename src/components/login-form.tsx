@@ -27,8 +27,9 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
         window.location.assign("/account/password");
         return;
       }
-      router.push(nextPath);
-      router.refresh();
+      // One navigation: dynamic pages are always fetched fresh, so a follow-up
+      // router.refresh() would only request the same page a second time.
+      router.replace(nextPath);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not sign in");
       setPending(false);
