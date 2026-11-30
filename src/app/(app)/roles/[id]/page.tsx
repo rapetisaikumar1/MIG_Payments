@@ -1,0 +1,181 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Lock, ShieldCheck, Users } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Breadcrumbs } from "@/components/breadcrumbs";
+import { DataTableShell } from "@/components/data-table-shell";
+import { EmptyState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { DeleteRoleButton } from "@/components/roles/delete-role-button";
+import { RoleForm } from "@/components/roles/role-form";
+import { roleDeleteBlocker, roleEditBlocker } from "@/components/roles/role-rules";
+import { MustChangePasswordBadge, UserStatusBadge } from "@/components/users/user-badges";
+import { formatDateTime, formatRelative, initialsFor } from "@/components/users/format";
+import { NotFoundError } from "@/lib/errors";
+import { can } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import { getSession, requirePagePermission, type SessionUser } from "@/lib/session";
+import { getRole, type RoleView } from "@/lib/services/roles";
+import { listUsers } from "@/lib/services/users";
+
+async function loadRole(actor: SessionUser, id: string): Promise<RoleView> {
+  try {
+    return await getRole(actor, id);
+  } catch (error) {
+    if (error instanceof NotFoundError) notFound();
+    throw error;
+  }
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const actor = await getSession();
+  if (!actor || actor.mustChangePassword || !can(actor, "role:view")) return { title: "Role" };
+  const { id } = await params;
+  const role = await prisma.role.findUnique({ where: { id }, select: { name: true } });
+  return { title: role ? `${role.name} role` : "Role" };
+}
+
+export default async function RolePage({ params }: { params: Promise<{ id: string }> }) {
+  const actor = await requirePagePermission("role:view");
+  const { id } = await params;
+  const role = await loadRole(actor, id);
+  const canViewUsers = can(actor, "user:view");
+  const users = canViewUsers ? await listUsers(actor, { roleId: role.id, status: "all" }) : [];
+  const editBlocker = roleEditBlocker(actor, role);
+  const showDelete = can(actor, "role:manage") && !role.isSystem;
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow={<Breadcrumbs items={[{ label: "Roles", href: "/roles" }, { label: role.name }]} />}
+        title={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {role.name}
+            <span className="flex gap-1.5">
+              {role.isSuperAdmin ? (
+                <Badge variant="primary">
+                  <ShieldCheck aria-hidden />
+                  Full access
+                </Badge>
+              ) : null}
+              {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}
+            </span>
+          </span>
+        }
+        description={
+          <>
+            {role.userCount} {role.userCount === 1 ? "user holds" : "users hold"} this role · Last changed{" "}
+            <time dateTime={role.updatedAt} title={formatDateTime(role.updatedAt)}>
+              {formatRelative(role.updatedAt)}
+            </time>
+          </>
+        }
+        actions={
+          showDelete ? (
+            <DeleteRoleButton role={role} blocker={roleDeleteBlocker(actor, role)} redirectTo="/roles" size="default" />
+          ) : null
+        }
+      />
+
+      <div className="mb-6 grid gap-3 empty:hidden">
+        {role.isSuperAdmin ? (
+          <Alert variant="info">
+            <ShieldCheck />
+            <AlertTitle>Super Admin always has every permission</AlertTitle>
+            <AlertDescription>
+              Its permissions can&apos;t be changed, and new permissions are added to it automatically.
+              {role.canEdit ? " You can still rename it or change its description." : ""}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {editBlocker && !role.isSuperAdmin ? (
+          <Alert variant="default">
+            <Lock />
+            <AlertTitle>View only</AlertTitle>
+            <AlertDescription>{editBlocker}</AlertDescription>
+          </Alert>
+        ) : null}
+        {role.isSystem && !role.isSuperAdmin && role.canEdit ? (
+          <Alert variant="default">
+            <Lock />
+            <AlertDescription>
+              This is a built-in role. You can change its name, description and permissions, but it can&apos;t be deleted.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
+
+      <RoleForm
+        key={role.updatedAt}
+        role={role}
+        grantable={actor.isSuperAdmin ? "all" : actor.permissions}
+        editable={role.canEdit}
+      />
+
+      <section className="mt-8" aria-label="Users with this role">
+        <DataTableShell
+          title="Users with this role"
+          description={
+            role.userCount
+              ? "Changes to this role apply to these people the next time they load a page."
+              : "Nobody holds this role yet."
+          }
+          actions={
+            canViewUsers && role.userCount ? (
+              <Link href={`/users?roleId=${role.id}`} className="text-sm font-medium text-primary hover:underline">
+                Open in Users
+              </Link>
+            ) : null
+          }
+        >
+          {!canViewUsers ? (
+            <EmptyState
+              bare
+              icon={Users}
+              title={`${role.userCount} ${role.userCount === 1 ? "user" : "users"}`}
+              description="You need permission to view users to see who they are."
+              className="py-8"
+            />
+          ) : users.length === 0 ? (
+            <EmptyState
+              bare
+              icon={Users}
+              title="No users"
+              description={
+                can(actor, "user:manage") ? (
+                  <>
+                    Assign this role from the <Link href="/users" className="font-medium text-primary hover:underline">Users</Link> page.
+                  </>
+                ) : undefined
+              }
+              className="py-8"
+            />
+          ) : (
+            <ul className="divide-y divide-border">
+              {users.map((user) => (
+                <li key={user.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+                  <Avatar size="sm" className={user.active ? undefined : "bg-muted text-muted-foreground"}>
+                    <AvatarFallback>{initialsFor(user.name)}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/users/${user.id}`} className="text-sm font-medium text-foreground hover:underline">
+                      {user.name}
+                    </Link>
+                    {user.isSelf ? <span className="ml-1.5 text-xs text-muted-foreground">(you)</span> : null}
+                    <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:pl-9">
+                    {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
+                    <UserStatusBadge active={user.active} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DataTableShell>
+      </section>
+    </div>
+  );
+}

@@ -14,7 +14,7 @@ function emptyToNull(value: string | undefined) {
 }
 
 export async function createConsultant(actor: SessionUser, input: unknown) {
-  assertCan(actor.role, "consultant:create");
+  assertCan(actor, "consultant:create");
   const data = consultantSchema.parse(input);
   const duplicate = await prisma.consultant.findUnique({ where: { email: data.email.toLowerCase() } });
   if (duplicate) {
@@ -24,30 +24,36 @@ export async function createConsultant(actor: SessionUser, input: unknown) {
         : `A consultant with email ${data.email} already exists (${duplicate.name}).`,
     );
   }
-  const created = await prisma.consultant.create({
-    data: {
-      name: data.name,
-      phone: data.phone,
-      email: data.email.toLowerCase(),
-      currency: data.currency,
-      notes: emptyToNull(data.notes),
-      createdById: actor.id,
-    },
-  });
-  await writeAudit({
-    actor,
-    action: "CREATE",
-    entityType: "Consultant",
-    entityId: created.id,
-    summary: `Created consultant ${created.name} (${created.currency})`,
-    after: toConsultantView(created),
+  const created = await prisma.$transaction(async (tx) => {
+    const created = await tx.consultant.create({
+      data: {
+        name: data.name,
+        phone: data.phone,
+        email: data.email.toLowerCase(),
+        currency: data.currency,
+        notes: emptyToNull(data.notes),
+        createdById: actor.id,
+      },
+    });
+    await writeAudit(
+      {
+        actor,
+        action: "CREATE",
+        entityType: "Consultant",
+        entityId: created.id,
+        summary: `Created consultant ${created.name} (${created.currency})`,
+        after: toConsultantView(created),
+      },
+      tx,
+    );
+    return created;
   });
   await afterWrite();
   return toConsultantView(created);
 }
 
 export async function updateConsultant(actor: SessionUser, id: string, input: unknown) {
-  assertCan(actor.role, "consultant:edit");
+  assertCan(actor, "consultant:edit");
   const data = consultantSchema.parse(input);
   const existing = await prisma.consultant.findUnique({
     where: { id },
@@ -64,47 +70,59 @@ export async function updateConsultant(actor: SessionUser, id: string, input: un
       throw new ValidationError(`A consultant with email ${email} already exists (${duplicate.name}).`);
     }
   }
-  const updated = await prisma.consultant.update({
-    where: { id },
-    data: {
-      name: data.name,
-      phone: data.phone,
-      email,
-      currency: data.currency as Currency,
-      notes: emptyToNull(data.notes),
-    },
-  });
-  await writeAudit({
-    actor,
-    action: "UPDATE",
-    entityType: "Consultant",
-    entityId: id,
-    summary: `Updated consultant ${updated.name}`,
-    before: { name: existing.name, phone: existing.phone, email: existing.email, currency: existing.currency, notes: existing.notes },
-    after: { name: updated.name, phone: updated.phone, email: updated.email, currency: updated.currency, notes: updated.notes },
+  const updated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.consultant.update({
+      where: { id },
+      data: {
+        name: data.name,
+        phone: data.phone,
+        email,
+        currency: data.currency as Currency,
+        notes: emptyToNull(data.notes),
+      },
+    });
+    await writeAudit(
+      {
+        actor,
+        action: "UPDATE",
+        entityType: "Consultant",
+        entityId: id,
+        summary: `Updated consultant ${updated.name}`,
+        before: { name: existing.name, phone: existing.phone, email: existing.email, currency: existing.currency, notes: existing.notes },
+        after: { name: updated.name, phone: updated.phone, email: updated.email, currency: updated.currency, notes: updated.notes },
+      },
+      tx,
+    );
+    return updated;
   });
   await afterWrite();
   return toConsultantView(updated);
 }
 
 export async function setConsultantArchived(actor: SessionUser, id: string, archived: boolean) {
-  assertCan(actor.role, "consultant:archive");
+  assertCan(actor, "consultant:archive");
   const existing = await prisma.consultant.findUnique({ where: { id } });
   if (!existing) throw new NotFoundError("Consultant not found");
-  const updated = await prisma.consultant.update({
-    where: { id },
-    data: { archived },
-  });
-  await writeAudit({
-    actor,
-    action: archived ? "ARCHIVE" : "RESTORE",
-    entityType: "Consultant",
-    entityId: id,
-    summary: archived
-      ? `Archived consultant ${existing.name}`
-      : `Restored consultant ${existing.name}`,
-    before: { archived: existing.archived },
-    after: { archived },
+  const updated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.consultant.update({
+      where: { id },
+      data: { archived },
+    });
+    await writeAudit(
+      {
+        actor,
+        action: archived ? "ARCHIVE" : "RESTORE",
+        entityType: "Consultant",
+        entityId: id,
+        summary: archived
+          ? `Archived consultant ${existing.name}`
+          : `Restored consultant ${existing.name}`,
+        before: { archived: existing.archived },
+        after: { archived },
+      },
+      tx,
+    );
+    return updated;
   });
   await afterWrite();
   return toConsultantView(updated);

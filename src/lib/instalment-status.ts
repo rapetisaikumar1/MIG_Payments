@@ -4,9 +4,9 @@ export type InstalmentStatus = (typeof INSTALMENT_STATUSES)[number];
 
 export const STATUS_LABELS: Record<InstalmentStatus, string> = {
   PENDING: "Pending",
-  PARTIAL: "Partial",
+  PARTIAL: "Partially paid",
   PAID: "Paid",
-  MISSED: "Missed",
+  MISSED: "Overdue",
   WAIVED: "Waived/Closed",
 };
 

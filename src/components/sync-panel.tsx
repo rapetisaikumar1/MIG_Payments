@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { HardDriveUpload, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client-api";
@@ -30,11 +31,13 @@ export function SyncPanel() {
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button className="h-10" disabled={pending !== null} onClick={() => run("sync")}>
-        {pending === "sync" ? "Syncing…" : "Sync now"}
-      </Button>
-      <Button variant="outline" className="h-10" disabled={pending !== null} onClick={() => run("backup")}>
+      <Button variant="outline" disabled={pending !== null} onClick={() => run("backup")}>
+        <HardDriveUpload aria-hidden data-icon="inline-start" className={pending === "backup" ? "animate-pulse" : undefined} />
         {pending === "backup" ? "Backing up…" : "Backup to Drive now"}
+      </Button>
+      <Button disabled={pending !== null} onClick={() => run("sync")}>
+        <RefreshCw aria-hidden data-icon="inline-start" className={pending === "sync" ? "animate-spin" : undefined} />
+        {pending === "sync" ? "Syncing…" : "Sync now"}
       </Button>
     </div>
   );

@@ -4,17 +4,21 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ClosureReason, Currency } from "@prisma/client";
 import { toast } from "sonner";
+import { Ban, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { FormField } from "@/components/form-field";
 import { Money } from "@/components/money";
 import { send } from "@/lib/client-api";
 import { CLOSURE_REASONS } from "@/lib/closure";
@@ -59,62 +63,73 @@ export function ClosePlanDialog({
 
   return (
     <>
-      <Button variant="outline" className="h-10" onClick={() => setOpen(true)}>
+      <Button variant="destructive-outline" size="sm" onClick={() => setOpen(true)}>
+        <Ban />
         Close plan
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Close {label}</DialogTitle>
             <DialogDescription>
               Use this when the consultant stops paying before the plan is finished. Money already received stays on the record.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3 text-sm">
-            <div className="grid gap-1.5">
-              <Label htmlFor={`reason-${planId}`}>Reason</Label>
-              <select
-                id={`reason-${planId}`}
-                value={reason}
-                onChange={(event) => setReason(event.target.value as ClosureReason)}
-                className="h-10 rounded-lg border border-input bg-white px-2.5"
-              >
-                <option value="">Choose a reason</option>
-                {CLOSURE_REASONS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+          <div className="grid gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label="Reason" htmlFor={`reason-${planId}`}>
+                <NativeSelect
+                  id={`reason-${planId}`}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value as ClosureReason)}
+                  className="w-full"
+                  selectClassName="w-full"
+                >
+                  <option value="">Choose a reason</option>
+                  {CLOSURE_REASONS.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+              <FormField label="Closure date" htmlFor={`date-${planId}`}>
+                <Input
+                  id={`date-${planId}`}
+                  type="date"
+                  max={today}
+                  value={closureDate}
+                  onChange={(event) => setClosureDate(event.target.value)}
+                />
+              </FormField>
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`date-${planId}`}>Closure date</Label>
-              <input
-                id={`date-${planId}`}
-                type="date"
-                max={today}
-                value={closureDate}
-                onChange={(event) => setClosureDate(event.target.value)}
-                className="h-10 rounded-lg border border-input bg-white px-2.5"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`notes-${planId}`}>Notes</Label>
+            <FormField label="Notes" htmlFor={`notes-${planId}`} hint="At least 3 characters. Explain what was agreed.">
               <Textarea id={`notes-${planId}`} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
-            </div>
-            <div className="rounded-xl bg-muted/70 px-3 py-3">
-              <p>Total <Money cents={totalCents} currency={currency} /></p>
-              <p>Confirmed paid <Money cents={confirmedCents} currency={currency} /></p>
-              <p className="font-medium">
-                Written off <Money cents={writtenOffCents} currency={currency} />
-              </p>
-              <p className="mt-2 text-xs text-muted-foreground">
+            </FormField>
+            <div className="rounded-lg border border-border bg-muted/50">
+              <dl className="grid gap-1.5 px-4 py-3 text-sm">
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Total</dt>
+                  <dd><Money cents={totalCents} currency={currency} /></dd>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Confirmed paid</dt>
+                  <dd><Money cents={confirmedCents} currency={currency} className="text-success" /></dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-border pt-1.5 font-semibold">
+                  <dt>Written off</dt>
+                  <dd><Money cents={writtenOffCents} currency={currency} className="text-danger" /></dd>
+                </div>
+              </dl>
+              <p className="border-t border-border px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 Unpaid and partial instalments become Waived/Closed. They leave the overdue report, this month’s list, and the verification queue.
               </p>
             </div>
           </div>
           <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
             <Button
+              variant="destructive"
               disabled={pending || !reason || notes.trim().length < 3 || !closureDate}
               onClick={closePlan}
             >
@@ -149,7 +164,8 @@ export function ReopenPlanDialog({ planId, label }: { planId: string; label: str
 
   return (
     <>
-      <Button variant="outline" className="h-10" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <RotateCcw />
         Reopen plan
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -160,11 +176,11 @@ export function ReopenPlanDialog({ planId, label }: { planId: string; label: str
               Waived instalments go back to pending, partial, paid, or missed based on what has been received.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-1.5">
-            <Label htmlFor={`reopen-${planId}`}>Reason</Label>
+          <FormField label="Reason" htmlFor={`reopen-${planId}`} hint="At least 3 characters.">
             <Textarea id={`reopen-${planId}`} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} />
-          </div>
+          </FormField>
           <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
             <Button disabled={pending || reason.trim().length < 3} onClick={reopen}>
               {pending ? "Reopening…" : "Reopen plan"}
             </Button>

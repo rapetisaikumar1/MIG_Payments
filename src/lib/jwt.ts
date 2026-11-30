@@ -1,13 +1,22 @@
 import { SignJWT, jwtVerify } from "jose";
-import type { Role } from "@prisma/client";
 
 export const SESSION_COOKIE = "mig_session";
 
+// Where server-side checks send a signed cookie that no longer maps to an active user.
+// Middleware clears the cookie on this URL instead of bouncing back to "/" (redirect loop).
+export const EXPIRED_LOGIN_PARAM = "expired";
+export const EXPIRED_LOGIN_PATH = `/login?${EXPIRED_LOGIN_PARAM}=1`;
+
+// Request header the middleware sets to the page path, so server components (the (app)
+// layout) know which page is rendering. Always overwritten, so clients cannot spoof it.
+export const PATHNAME_HEADER = "x-mig-pathname";
+
+// The token only identifies the user and the session version it was issued for. Name,
+// role and permissions are loaded from the database on every request, so changes apply
+// immediately. Bumping "User"."sessionVersion" revokes every token issued before.
 export type SessionPayload = {
   id: string;
-  email: string;
-  name: string;
-  role: Role;
+  sessionVersion: number;
 };
 
 export function authSecretKey(): Uint8Array {
@@ -25,11 +34,7 @@ export function sessionMaxAgeSeconds(): number {
 }
 
 export async function signSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({
-    email: payload.email,
-    name: payload.name,
-    role: payload.role,
-  })
+  return new SignJWT({ sv: payload.sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.id)
     .setIssuedAt()
@@ -39,23 +44,13 @@ export async function signSessionToken(payload: SessionPayload): Promise<string>
 
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, authSecretKey());
+    const { payload } = await jwtVerify(token, authSecretKey(), { algorithms: ["HS256"] });
     const id = payload.sub;
-    const email = payload.email;
-    const name = payload.name;
-    const role = payload.role;
-    if (
-      typeof id !== "string" ||
-      typeof email !== "string" ||
-      typeof name !== "string" ||
-      (role !== "ADMIN" &&
-        role !== "ACCOUNTS_MANAGER" &&
-        role !== "ACCOUNTS_STAFF" &&
-        role !== "VIEWER")
-    ) {
-      return null;
-    }
-    return { id, email, name, role };
+    if (typeof id !== "string" || !id) return null;
+    // Tokens issued before session versions existed have no "sv": treat them as version 0.
+    const sv = payload.sv === undefined ? 0 : payload.sv;
+    if (typeof sv !== "number" || !Number.isInteger(sv)) return null;
+    return { id, sessionVersion: sv };
   } catch {
     return null;
   }

@@ -7,7 +7,11 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   try {
     const { id } = await context.params;
     const user = await requirePermission("consultant:view");
-    const { proof, bytes } = await readProof(user, id);
+    const { proof, bytes, url } = await readProof(user, id);
+    if (url !== undefined) {
+      // Large file on Supabase Storage: send the browser to a 60-second signed URL.
+      return NextResponse.redirect(url, { status: 302, headers: { "cache-control": "private, no-store" } });
+    }
     return new NextResponse(new Uint8Array(bytes), {
       headers: {
         "content-type": proof.contentType,

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Currency, VerificationStatus } from "@prisma/client";
 import { toast } from "sonner";
+import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,12 +15,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { FormField } from "@/components/form-field";
 import { ProofPicker, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
 import { send, uploadProofFiles } from "@/lib/client-api";
+import { formatDisplayDate } from "@/lib/dates";
 import { deriveInstalmentStatus } from "@/lib/instalment-status";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
 import { PAYMENT_METHODS } from "@/lib/validators";
@@ -106,49 +109,55 @@ export function PaymentDialog({
     }
   }
 
+  const verificationNote =
+    instalment.verificationStatus === "CONFIRMED" || instalment.verificationStatus === "REJECTED"
+      ? " Saving changes sends this payment back to pending verification."
+      : " A manager confirms the receipt after you save.";
+
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         Update
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               Instalment {instalment.sequence} · {consultantName}
             </DialogTitle>
             <DialogDescription>
-              Due {instalment.dueDate}. Amount due {formatMoney(instalment.amountDueCents, currency)}.
+              Due {formatDisplayDate(instalment.dueDate)}. Amount due{" "}
+              <span className="tabular font-medium text-foreground">{formatMoney(instalment.amountDueCents, currency)}</span>.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-3">
-            <div className="grid gap-1.5">
-              <Label htmlFor={`amount-${instalment.id}`}>Amount received ({currency})</Label>
-              <Input
-                id={`amount-${instalment.id}`}
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                placeholder="0.00"
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor={`date-${instalment.id}`}>Date received</Label>
+          <div className="grid gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField label={`Amount received (${currency})`} htmlFor={`amount-${instalment.id}`}>
+                <Input
+                  id={`amount-${instalment.id}`}
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  placeholder="0.00"
+                  className="tabular"
+                  aria-invalid={previewStatus ? undefined : true}
+                />
+              </FormField>
+              <FormField label="Date received" htmlFor={`date-${instalment.id}`}>
                 <Input
                   id={`date-${instalment.id}`}
                   type="date"
                   value={dateReceived}
                   onChange={(event) => setDateReceived(event.target.value)}
                 />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor={`method-${instalment.id}`}>Method</Label>
-                <select
+              </FormField>
+              <FormField label="Method" htmlFor={`method-${instalment.id}`}>
+                <NativeSelect
                   id={`method-${instalment.id}`}
                   value={method}
                   onChange={(event) => setMethod(event.target.value)}
-                  className="h-10 rounded-lg border border-input bg-white px-2.5 text-sm"
+                  className="w-full"
+                  selectClassName="w-full"
                 >
                   <option value="">Not set</option>
                   {PAYMENT_METHODS.map((item) => (
@@ -156,51 +165,65 @@ export function PaymentDialog({
                       {item}
                     </option>
                   ))}
-                </select>
-              </div>
+                </NativeSelect>
+              </FormField>
+              <FormField label="Reference" htmlFor={`ref-${instalment.id}`}>
+                <Input
+                  id={`ref-${instalment.id}`}
+                  value={reference}
+                  onChange={(event) => setReference(event.target.value)}
+                  placeholder="Cheque or transfer reference"
+                />
+              </FormField>
             </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`ref-${instalment.id}`}>Reference</Label>
-              <Input
-                id={`ref-${instalment.id}`}
-                value={reference}
-                onChange={(event) => setReference(event.target.value)}
-                placeholder="Cheque or transfer reference"
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`notes-${instalment.id}`}>Notes</Label>
+            <FormField label="Notes" htmlFor={`notes-${instalment.id}`} optional>
               <Textarea id={`notes-${instalment.id}`} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label>Transaction screenshot</Label>
+            </FormField>
+            <FormField
+              label="Transaction screenshot"
+              hint={`PNG, JPG, WEBP, or PDF, up to 8 MB each. Click a thumbnail to open it.${verificationNote}`}
+            >
               <ProofPicker
                 existing={instalment.proofs}
                 pending={files}
                 onAdd={(next) => setFiles((current) => [...current, ...next].slice(0, 8))}
                 onRemovePending={(index) => setFiles((current) => current.filter((_, item) => item !== index))}
               />
-              <p className="text-xs text-muted-foreground">
-                PNG, JPG, WEBP, or PDF, up to 8 MB each. Click a thumbnail to open it.
-                {instalment.verificationStatus === "CONFIRMED" || instalment.verificationStatus === "REJECTED"
-                  ? " Saving changes sends this payment back to pending verification."
-                  : " A manager confirms the receipt after you save."}
-              </p>
+            </FormField>
+            <div className="grid gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-[13px]">
+              {instalment.verificationStatus !== "NONE" ? (
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="text-muted-foreground">Verification</span>
+                  <div className="text-right [&>span]:items-end">
+                    <VerificationBadge
+                      status={instalment.verificationStatus}
+                      verifier={instalment.verifiedByName}
+                      verifiedAt={instalment.verifiedAt}
+                      reason={instalment.rejectionReason}
+                    />
+                  </div>
+                </div>
+              ) : null}
+              {previewStatus ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Status after save</span>
+                  <StatusBadge status={previewStatus} />
+                </div>
+              ) : (
+                <p className="flex items-center gap-1.5 text-danger" role="alert">
+                  <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+                  Enter an amount with up to two decimal places.
+                </p>
+              )}
             </div>
-            <VerificationBadge
-              status={instalment.verificationStatus}
-              verifier={instalment.verifiedByName}
-              verifiedAt={instalment.verifiedAt}
-              reason={instalment.rejectionReason}
-            />
-            {previewStatus ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                Status after save <StatusBadge status={previewStatus} />
+            {error ? (
+              <p
+                className="rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
+                role="alert"
+              >
+                {error}
               </p>
-            ) : (
-              <p className="text-sm text-rose-700">Enter an amount with up to two decimal places.</p>
-            )}
-            {error ? <p className="text-sm text-rose-700">{error}</p> : null}
+            ) : null}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={pending} onClick={() => save(true)}>

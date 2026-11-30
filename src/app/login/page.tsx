@@ -1,65 +1,70 @@
+import { Clock } from "lucide-react";
 import { LoginForm } from "@/components/login-form";
+import { safeNextPath as safeNext } from "@/lib/safe-redirect";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export const metadata = { title: "Sign in" };
 
-function safeNext(value: string | undefined) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
-  return value;
-}
 
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; expired?: string }>;
 }) {
   const params = await searchParams;
   const flag = process.env.SHOW_DEMO_HINTS;
   const showDemo = flag === "true" || (flag !== "false" && process.env.NODE_ENV !== "production");
+  const expired = params.expired !== undefined;
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:px-14 lg:py-12">
-        <div>
-          <p className="font-display text-5xl text-sidebar-primary">MiG</p>
-          <p className="mt-2 text-xs tracking-[0.22em] uppercase text-sidebar-foreground/70">Payments</p>
-        </div>
-        <div className="max-w-md">
-          <h1 className="font-display text-4xl leading-tight">
-            Consultant repayment plans, kept in one ledger.
-          </h1>
-          <p className="mt-4 text-base text-sidebar-foreground/75">
-            When a placement becomes a full-time job, accounts builds the instalment schedule, records what arrives, and sees what is overdue — in USD and CAD, never mixed.
-          </p>
-        </div>
-        <p className="text-sm text-sidebar-foreground/55">Staffing and consulting · accounts workspace</p>
-      </section>
-      <section className="flex items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md">
-          <div className="mb-8 lg:hidden">
-            <p className="font-display text-4xl text-primary">MiG</p>
-            <p className="text-xs tracking-[0.18em] text-muted-foreground uppercase">Payments</p>
+    <div className="flex min-h-screen flex-col bg-background">
+      <main className="flex flex-1 items-center justify-center px-4 py-10 sm:py-16">
+        <div className="w-full max-w-[400px]">
+          <div className="mb-6 flex flex-col items-center text-center">
+            <span
+              aria-hidden
+              className="flex size-10 items-center justify-center rounded-lg bg-primary text-base font-bold tracking-tight text-primary-foreground shadow-sm"
+            >
+              M
+            </span>
+            <p className="mt-3 text-sm font-semibold tracking-[-0.01em] text-foreground">
+              MiG <span className="font-medium text-muted-foreground">Payments</span>
+            </p>
           </div>
-          <h2 className="font-display text-3xl">Sign in</h2>
-          <p className="mt-2 mb-6 text-sm text-muted-foreground">
-            Accounts staff only. Ask an admin if you need an account — there is no public sign-up.
-          </p>
-          <div className="rounded-2xl bg-card p-5 ring-1 ring-foreground/10">
+
+          <div className="rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8">
+            <h1 className="text-xl font-semibold tracking-[-0.02em] text-foreground">Sign in to MiG Payments</h1>
+            <p className="mt-1.5 mb-6 text-[13px] leading-relaxed text-muted-foreground">
+              Accounts staff only. Ask an admin if you need an account — there is no public sign-up.
+            </p>
+            {expired ? (
+              <Alert variant="info" className="mb-5">
+                <Clock />
+                <AlertDescription className="text-foreground">Your session ended. Sign in again to continue.</AlertDescription>
+              </Alert>
+            ) : null}
             <LoginForm nextPath={safeNext(params.next)} />
           </div>
+
           {showDemo ? (
-            <div className="mt-5 rounded-2xl border border-dashed border-border bg-card/60 p-4 text-sm">
-              <p className="font-medium">Seeded demo sign-in</p>
+            <div className="mt-4 rounded-lg border border-dashed border-input bg-card/70 p-4 text-[13px]">
+              <p className="font-medium text-foreground">Seeded demo sign-in</p>
               <ul className="mt-2 space-y-1 text-muted-foreground">
                 <li>Admin · admin@mig.example · Admin12345!</li>
                 <li>Accounts Manager · manager@mig.example · MigDemo123!</li>
                 <li>Accounts Staff · staff@mig.example · MigDemo123!</li>
                 <li>Viewer · viewer@mig.example · MigDemo123!</li>
               </ul>
-              <p className="mt-2 text-xs">These accounts exist after `npm run db:seed`. Hide this panel with SHOW_DEMO_HINTS=false.</p>
+              <p className="mt-2 text-xs text-subtle-foreground">
+                These accounts exist after `npm run db:seed`. Hide this panel with SHOW_DEMO_HINTS=false.
+              </p>
             </div>
           ) : null}
         </div>
-      </section>
+      </main>
+      <footer className="px-4 pb-6 text-center text-xs text-subtle-foreground">
+        Staffing and consulting · accounts workspace
+      </footer>
     </div>
   );
 }

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { FileText, X } from "lucide-react";
+import { FileText, ImageUp, X } from "lucide-react";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -88,13 +89,24 @@ export function ProofPicker({
           setDragOver(false);
           take([...event.dataTransfer.files]);
         }}
-        className={`rounded-lg border border-dashed px-3 py-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 ${
-          dragOver ? "border-primary bg-primary/5" : "border-border bg-muted/40"
-        }`}
+        className={cn(
+          "flex items-center gap-3 rounded-lg border border-dashed px-3 outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25",
+          compact ? "py-2" : "py-3",
+          dragOver ? "border-primary bg-primary-soft" : "border-input bg-muted/40 hover:bg-muted/70",
+        )}
       >
-        <p className={compact ? "text-xs text-muted-foreground" : "text-sm text-muted-foreground"}>
+        {compact ? null : (
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
+            <ImageUp aria-hidden className="size-4" />
+          </span>
+        )}
+        <p className={compact ? "text-xs text-muted-foreground" : "text-[13px] text-muted-foreground"}>
           Drop a screenshot, paste with Ctrl/Cmd+V, or{" "}
-          <button type="button" className="font-medium text-primary underline" onClick={() => inputRef.current?.click()}>
+          <button
+            type="button"
+            className="rounded-sm font-medium text-primary underline-offset-2 outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/25"
+            onClick={() => inputRef.current?.click()}
+          >
             choose a file
           </button>
           .
@@ -150,13 +162,13 @@ export function ProofPicker({
       <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{preview?.title}</DialogTitle>
+            <DialogTitle className="truncate">{preview?.title}</DialogTitle>
           </DialogHeader>
           {preview?.pdf ? (
-            <iframe title={preview.title} src={preview.src} className="h-[70vh] w-full rounded-lg border" />
+            <iframe title={preview.title} src={preview.src} className="h-[70vh] w-full rounded-md border border-border" />
           ) : preview ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview.src} alt={preview.title} className="max-h-[70vh] w-full rounded-lg object-contain" />
+            <img src={preview.src} alt={preview.title} className="max-h-[70vh] w-full rounded-md border border-border bg-muted object-contain" />
           ) : null}
         </DialogContent>
       </Dialog>
@@ -184,11 +196,15 @@ function ProofThumb({
       <button
         type="button"
         onClick={onOpen}
-        className="block h-16 w-16 overflow-hidden rounded-lg border border-border bg-white"
+        className={cn(
+          "block size-16 overflow-hidden rounded-md border bg-card shadow-xs outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25",
+          pending ? "border-primary/40" : "border-border",
+        )}
         title={title}
+        aria-label={`Open ${title}`}
       >
         {pdf ? (
-          <span className="flex h-full flex-col items-center justify-center text-[10px] text-muted-foreground">
+          <span className="flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-muted-foreground">
             <FileText className="size-4" />
             PDF
           </span>
@@ -201,8 +217,8 @@ function ProofThumb({
         <Button
           type="button"
           size="icon-xs"
-          variant="secondary"
-          className="absolute -top-1 -right-1"
+          variant="outline"
+          className="absolute -top-1.5 -right-1.5 rounded-full bg-card shadow-sm"
           onClick={onRemove}
           aria-label={`Remove ${title}`}
         >
@@ -215,7 +231,7 @@ function ProofThumb({
 
 export function ProofGallery({ proofs }: { proofs: ExistingProof[] }) {
   const [preview, setPreview] = useState<ExistingProof | null>(null);
-  if (!proofs.length) return <span className="text-muted-foreground">—</span>;
+  if (!proofs.length) return <span className="text-subtle-foreground">—</span>;
   return (
     <>
       <div className="flex flex-wrap gap-1">
@@ -223,12 +239,16 @@ export function ProofGallery({ proofs }: { proofs: ExistingProof[] }) {
           <button
             key={proof.id}
             type="button"
-            className="h-10 w-10 overflow-hidden rounded-md border border-border bg-white"
+            className="size-9 overflow-hidden rounded-md border border-border bg-card outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25"
             onClick={() => setPreview(proof)}
             title={proof.originalName}
+            aria-label={`Open ${proof.originalName}`}
           >
             {proof.contentType === "application/pdf" ? (
-              <span className="flex h-full items-center justify-center text-[9px]">PDF</span>
+              <span className="flex h-full flex-col items-center justify-center text-[9px] font-medium text-muted-foreground">
+                <FileText aria-hidden className="size-3.5" />
+                PDF
+              </span>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={`/api/proofs/${proof.id}`} alt={proof.originalName} className="h-full w-full object-cover" />
@@ -239,13 +259,13 @@ export function ProofGallery({ proofs }: { proofs: ExistingProof[] }) {
       <Dialog open={Boolean(preview)} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{preview?.originalName}</DialogTitle>
+            <DialogTitle className="truncate">{preview?.originalName}</DialogTitle>
           </DialogHeader>
           {preview?.contentType === "application/pdf" ? (
-            <iframe title={preview.originalName} src={`/api/proofs/${preview.id}`} className="h-[70vh] w-full rounded-lg border" />
+            <iframe title={preview.originalName} src={`/api/proofs/${preview.id}`} className="h-[70vh] w-full rounded-md border border-border" />
           ) : preview ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={`/api/proofs/${preview.id}`} alt={preview.originalName} className="max-h-[70vh] w-full object-contain" />
+            <img src={`/api/proofs/${preview.id}`} alt={preview.originalName} className="max-h-[70vh] w-full rounded-md border border-border bg-muted object-contain" />
           ) : null}
         </DialogContent>
       </Dialog>

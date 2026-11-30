@@ -1,9 +1,13 @@
 import { execSync } from "node:child_process";
 
 export default function setup() {
-  const databaseUrl = "postgresql://mig:mig@127.0.0.1:5432/mig_payments_test";
+  // Tests TRUNCATE every table. Only ever point this at a disposable database.
+  const databaseUrl =
+    process.env.DATABASE_URL_TEST || "postgresql://postgres:postgres@127.0.0.1:56322/mig_payments_test";
+  // Prisma migrations use DIRECT_URL when the schema declares one, so override both
+  // to keep `migrate deploy` from ever reaching the database configured in .env.
   execSync("npx prisma migrate deploy", {
     stdio: "inherit",
-    env: { ...process.env, DATABASE_URL: databaseUrl },
+    env: { ...process.env, DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl },
   });
 }

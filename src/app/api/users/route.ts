@@ -1,21 +1,24 @@
-import { prisma } from "@/lib/prisma";
 import { handleError, json } from "@/lib/http";
 import { requirePermission } from "@/lib/session";
-import { createUser } from "@/lib/services/users";
+import { createUser, listUsers } from "@/lib/services/users";
 
-export async function GET() {
+// GET /api/users?q=&roleId=&status=active|inactive|all  -> { users: UserView[] }
+export async function GET(request: Request) {
   try {
-    await requirePermission("user:manage");
-    const users = await prisma.user.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
+    const actor = await requirePermission("user:view");
+    const params = new URL(request.url).searchParams;
+    const users = await listUsers(actor, {
+      q: params.get("q") ?? undefined,
+      roleId: params.get("roleId") ?? undefined,
+      status: params.get("status") ?? undefined,
     });
-    return json(users.map((user) => ({ ...user, createdAt: user.createdAt.toISOString() })));
+    return json({ users });
   } catch (error) {
     return handleError(error);
   }
 }
 
+// POST /api/users { name, email, roleId, password, mustChangePassword? } -> 201 UserView
 export async function POST(request: Request) {
   try {
     const actor = await requirePermission("user:manage");

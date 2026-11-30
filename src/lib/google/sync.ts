@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { formatDateOnly, todayISO } from "@/lib/dates";
 import { deriveInstalmentStatus } from "@/lib/instalment-status";
@@ -20,8 +21,8 @@ function money(cents: number): string {
 }
 
 async function googleAuth(config: GoogleConfig) {
-  const { google } = await import("googleapis");
-  return new google.auth.GoogleAuth({
+  const { auth } = await import("@googleapis/sheets");
+  return new auth.GoogleAuth({
     credentials: config.credentials,
     scopes: [
       "https://www.googleapis.com/auth/spreadsheets",
@@ -31,8 +32,8 @@ async function googleAuth(config: GoogleConfig) {
 }
 
 async function ensureSheets(spreadsheetId: string, auth: Awaited<ReturnType<typeof googleAuth>>) {
-  const { google } = await import("googleapis");
-  const sheets = google.sheets({ version: "v4", auth });
+  const { sheets: sheetsApi } = await import("@googleapis/sheets");
+  const sheets = sheetsApi({ version: "v4", auth });
   const meta = await sheets.spreadsheets.get({ spreadsheetId });
   const existing = new Set((meta.data.sheets ?? []).map((sheet) => sheet.properties?.title));
   const requests = SHEET_TITLES.filter((title) => !existing.has(title)).map((title) => ({
@@ -68,18 +69,24 @@ async function writeSheet(
 
 async function loadMirrorRows() {
   const today = todayISO();
-  const consultants = await prisma.consultant.findMany({ orderBy: { name: "asc" } });
-  const plans = await prisma.paymentPlan.findMany({
-    include: {
-      consultant: true,
-      closedBy: true,
-      instalments: {
-        orderBy: { sequence: "asc" },
-        include: { proofs: true, recordedBy: true, verifiedBy: true },
+  const [consultants, plans] = await Promise.all([
+    prisma.consultant.findMany({ orderBy: { name: "asc" } }),
+    prisma.paymentPlan.findMany({
+      include: {
+        consultant: true,
+        closedBy: { select: { name: true } },
+        instalments: {
+          orderBy: { sequence: "asc" },
+          include: {
+            proofs: { select: { driveUrl: true } },
+            recordedBy: { select: { name: true } },
+            verifiedBy: { select: { name: true } },
+          },
+        },
       },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
   const consultantRows: (string | number)[][] = [
     ["id", "name", "phone", "email", "currency", "notes", "archived", "createdAt", "updatedAt"],
   ];
@@ -367,9 +374,9 @@ export async function runBackup(): Promise<SyncResult> {
     addSheet(workbook, "Payments", data.paymentRows);
     const raw = await workbook.xlsx.writeBuffer();
     const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-    const { google } = await import("googleapis");
+    const { drive: driveApi } = await import("@googleapis/drive");
     const auth = await googleAuth(config);
-    const drive = google.drive({ version: "v3", auth });
+    const drive = driveApi({ version: "v3", auth });
     const stamp = todayISO();
     await drive.files.create({
       requestBody: {
@@ -416,9 +423,17 @@ async function touchState(data: {
 export async function enqueueFullSync() {
   if (!sheetsConfig()) return;
   await prisma.syncJob.create({ data: { kind: "full", status: "pending" } });
-  void processQueue().catch((error) => {
-    console.error("Google sync queue failed", error);
-  });
+  const drain = () =>
+    processQueue().catch((error) => {
+      console.error("Google sync queue failed", error);
+    });
+  try {
+    // Inside a request, after() keeps the serverless function alive until the sync finishes.
+    after(drain);
+  } catch {
+    // Outside a request scope (scripts, tests) after() throws; run it in the background.
+    void drain();
+  }
 }
 
 export async function afterWrite() {
@@ -430,6 +445,7 @@ export async function afterWrite() {
 }
 
 const BACKOFF_MS = [0, 30_000, 120_000, 600_000, 1_800_000];
+const DONE_JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export async function processQueue() {
   if (!sheetsConfig()) return { status: "disabled" as const };
@@ -445,18 +461,23 @@ export async function processQueue() {
     return { status: "waiting" as const };
   }
   const result = await runFullSync();
-  if (result.status === "ok") return result;
-  for (const job of jobs) {
-    const attempts = job.attempts + 1;
-    await prisma.syncJob.update({
-      where: { id: job.id },
-      data: {
-        attempts,
-        lastError: result.message,
-        status: attempts >= 5 ? "failed" : "pending",
-      },
-    });
+  if (result.status !== "ok") {
+    for (const job of jobs) {
+      const attempts = job.attempts + 1;
+      await prisma.syncJob.update({
+        where: { id: job.id },
+        data: {
+          attempts,
+          lastError: result.message,
+          status: attempts >= 5 ? "failed" : "pending",
+        },
+      });
+    }
   }
+  // Finished jobs are never shown, so keep the table from growing forever.
+  await prisma.syncJob
+    .deleteMany({ where: { status: "done", createdAt: { lt: new Date(Date.now() - DONE_JOB_RETENTION_MS) } } })
+    .catch((error) => console.error("Could not prune finished sync jobs", error));
   return result;
 }
 
@@ -469,9 +490,11 @@ export async function maybeDailyBackup() {
 
 export async function getSyncStatus() {
   const config = readGoogleConfig();
-  const state = await prisma.syncState.findUnique({ where: { id: 1 } });
-  const pending = await prisma.syncJob.count({ where: { status: "pending" } });
-  const failed = await prisma.syncJob.count({ where: { status: "failed" } });
+  const [state, pending, failed] = await Promise.all([
+    prisma.syncState.findUnique({ where: { id: 1 } }),
+    prisma.syncJob.count({ where: { status: "pending" } }),
+    prisma.syncJob.count({ where: { status: "failed" } }),
+  ]);
   return {
     configured: config.status === "ready",
     status: config.status,
@@ -498,9 +521,9 @@ export async function uploadProofToDrive(file: {
 }): Promise<{ fileId: string; url: string } | null> {
   const config = driveConfig();
   if (!config?.folderId) return null;
-  const { google } = await import("googleapis");
+  const { drive: driveApi } = await import("@googleapis/drive");
   const auth = await googleAuth(config);
-  const drive = google.drive({ version: "v3", auth });
+  const drive = driveApi({ version: "v3", auth });
   const parentQuery = [
     `name = '${PROOF_FOLDER_NAME.replace(/'/g, "\\'")}'`,
     "mimeType = 'application/vnd.google-apps.folder'",

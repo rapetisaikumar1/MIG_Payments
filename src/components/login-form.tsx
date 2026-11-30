@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { CircleAlert, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +20,13 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
     setPending(true);
     setError(null);
     try {
-      await send("/api/auth/login", "POST", { email, password });
+      const result = await send<{ mustChangePassword?: boolean }>("/api/auth/login", "POST", { email, password });
+      if (result.mustChangePassword) {
+        // A full page load: a client-side push here races the layout's redirect to the
+        // password page and leaves the router re-fetching it without rendering.
+        window.location.assign("/account/password");
+        return;
+      }
       router.push(nextPath);
       router.refresh();
     } catch (err) {
@@ -37,8 +44,11 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           name="email"
           type="email"
           autoComplete="username"
+          placeholder="you@company.com"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "login-error" : undefined}
           required
         />
       </div>
@@ -51,15 +61,23 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "login-error" : undefined}
           required
         />
       </div>
       {error ? (
-        <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800 ring-1 ring-rose-200" role="alert">
-          {error}
+        <p
+          id="login-error"
+          className="flex items-start gap-2 rounded-md border border-danger/20 bg-danger-soft px-3 py-2.5 text-[13px] text-danger"
+          role="alert"
+        >
+          <CircleAlert className="mt-px size-4 shrink-0" aria-hidden />
+          <span>{error}</span>
         </p>
       ) : null}
-      <Button type="submit" size="lg" className="mt-1 h-10" disabled={pending}>
+      <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending} aria-busy={pending}>
+        {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
         {pending ? "Signing in…" : "Sign in"}
       </Button>
     </form>
