@@ -108,8 +108,9 @@ function Wordmark({ onNavigate }: { onNavigate?: () => void }) {
       className="-mx-1.5 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring/40"
     >
       <LogoMark />
-      <span className="text-[13px] font-semibold text-foreground">
-        MiG <span className="font-normal text-muted-foreground">Payments</span>
+      {/* The logo reads "MiG"; keep the full product name for screen readers. */}
+      <span className="text-[13px] text-muted-foreground">
+        <span className="sr-only">MiG </span>Payments
       </span>
     </Link>
   );

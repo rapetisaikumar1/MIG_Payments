@@ -37,14 +37,15 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-4">
-      <div className="grid gap-1.5">
+    <form onSubmit={onSubmit} className="grid gap-5">
+      <div className="grid gap-2">
         <Label htmlFor="email">Email</Label>
         <Input
           id="email"
           name="email"
           type="email"
           autoComplete="username"
+          className="h-10 text-sm"
           placeholder="you@company.com"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -53,13 +54,14 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           required
         />
       </div>
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
         <Label htmlFor="password">Password</Label>
         <Input
           id="password"
           name="password"
           type="password"
           autoComplete="current-password"
+          className="h-10 text-sm"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           aria-invalid={error ? true : undefined}
@@ -77,7 +79,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           <span>{error}</span>
         </p>
       ) : null}
-      <Button type="submit" size="lg" className="mt-1 w-full" disabled={pending} aria-busy={pending}>
+      <Button type="submit" size="lg" className="mt-1 h-10 w-full text-sm" disabled={pending} aria-busy={pending}>
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : null}
         {pending ? "Signing in…" : "Sign in"}
       </Button>
