@@ -80,8 +80,13 @@ export function shiftMonth(month: string, delta: number): string {
   return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** A calendar month as YYYY-MM (four-digit year from 1000, month 01 to 12). */
+export function isMonth(value: string): boolean {
+  return /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value);
+}
+
 export function monthRange(month: string): { start: string; end: string } {
-  if (!/^\d{4}-\d{2}$/.test(month)) {
+  if (!isMonth(month)) {
     throw new Error("Enter a valid month");
   }
   const [year, monthNumber] = month.split("-").map(Number);

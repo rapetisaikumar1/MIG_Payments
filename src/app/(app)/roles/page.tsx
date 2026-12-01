@@ -57,7 +57,7 @@ export default async function RolesPage() {
                     <div className="min-w-0">
                       <RoleName role={role} />
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {role.description || <span className="text-subtle-foreground">No description</span>}
+                        {role.description || <span>No description</span>}
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground tabular">
                         {role.permissions.length} of {total} permissions ·{" "}
@@ -88,7 +88,7 @@ export default async function RolesPage() {
                       <RoleName role={role} />
                     </TableCell>
                     <TableCell className="max-w-0 truncate text-muted-foreground" title={role.description || undefined}>
-                      {role.description || <span className="text-subtle-foreground">No description</span>}
+                      {role.description || <span>No description</span>}
                     </TableCell>
                     <TableCell className="text-right tabular" title={moduleSummary(role)}>
                       {role.permissions.length}
@@ -121,7 +121,7 @@ function moduleSummary(role: RoleView) {
 function RoleName({ role }: { role: RoleView }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <Link href={`/roles/${role.id}`} className="truncate font-medium text-foreground outline-none hover:underline focus-visible:underline">
+      <Link href={`/roles/${role.id}`} className="truncate font-medium text-foreground outline-none hover:underline focus-visible:underline" title={role.name}>
         {role.name}
       </Link>
       {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}

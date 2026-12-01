@@ -22,7 +22,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--primary),black_10%)] active:bg-[color-mix(in_srgb,var(--primary),black_16%)]",
+          "border-transparent bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--primary),black_10%)] active:bg-[color-mix(in_srgb,var(--primary),black_16%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
         outline:
           "border-input bg-card text-foreground hover:bg-muted aria-expanded:bg-muted [&_svg:not([class*='text-'])]:text-muted-foreground",
         secondary:
@@ -30,11 +30,11 @@ const buttonVariants = cva(
         ghost:
           "border-transparent text-foreground hover:bg-muted aria-expanded:bg-muted [&_svg:not([class*='text-'])]:text-muted-foreground hover:[&_svg:not([class*='text-'])]:text-foreground",
         destructive:
-          "border-transparent bg-destructive text-destructive-foreground hover:bg-[color-mix(in_srgb,var(--destructive),black_10%)] focus-visible:border-destructive focus-visible:ring-destructive/25",
+          "border-transparent bg-destructive text-destructive-foreground hover:bg-[color-mix(in_srgb,var(--destructive),black_10%)] focus-visible:border-destructive focus-visible:ring-destructive/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-destructive",
         "destructive-outline":
           "border-input bg-card text-destructive hover:border-destructive/40 hover:bg-danger-soft focus-visible:border-destructive focus-visible:ring-destructive/20",
         success:
-          "border-transparent bg-success text-success-foreground hover:bg-[color-mix(in_srgb,var(--success),black_10%)] focus-visible:border-success focus-visible:ring-success/25",
+          "border-transparent bg-success text-success-foreground hover:bg-[color-mix(in_srgb,var(--success),black_10%)] focus-visible:border-success focus-visible:ring-success/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-success",
         link: "h-auto! border-0 border-transparent px-0! text-primary underline-offset-4 hover:underline",
       },
       size: {

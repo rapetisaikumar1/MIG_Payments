@@ -138,7 +138,7 @@ export default async function OverviewPage() {
                       <Link href={`/consultants/${row.consultantId}`} className="text-[13px] font-medium hover:underline">
                         {row.consultantName}
                       </Link>
-                      <p className="truncate text-xs text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
                         {row.planLabel} · #{row.sequence}
                       </p>
                       <p className="mt-0.5 text-xs text-muted-foreground">

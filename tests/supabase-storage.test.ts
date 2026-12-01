@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { proofStorageFromEnv, SupabaseProofStorage } from "@/lib/storage/proof-storage";
 import { solidPng } from "@/lib/storage/solid-png";
+import { isLocalUrl } from "./local-only";
 
 const url = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -8,6 +9,8 @@ const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 describe("proof storage configuration", () => {
   it("defaults to local storage and requires Supabase settings when selected", () => {
     expect(proofStorageFromEnv({}).constructor.name).toBe("LocalProofStorage");
+    // On Vercel the local disk is not durable: an unset backend means Supabase.
+    expect(() => proofStorageFromEnv({ VERCEL: "1" })).toThrow(/SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/);
     expect(() => proofStorageFromEnv({ PROOF_STORAGE: "supabase" })).toThrow(/SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/);
     expect(
       proofStorageFromEnv({ PROOF_STORAGE: "supabase", SUPABASE_URL: "http://x", SUPABASE_SERVICE_ROLE_KEY: "k" }),
@@ -15,7 +18,8 @@ describe("proof storage configuration", () => {
   });
 });
 
-describe.skipIf(!url || !key)("SupabaseProofStorage (local Supabase)", () => {
+// Only ever against a local Supabase stack: these tests write and delete objects.
+describe.skipIf(!url || !key || !isLocalUrl(url))("SupabaseProofStorage (local Supabase)", () => {
   const storage = new SupabaseProofStorage(url!, key!, process.env.SUPABASE_PROOF_BUCKET || "payment-proofs");
   const fresh = () => `vitest/${crypto.randomUUID().replace(/-/g, "")}.png`;
 

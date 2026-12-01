@@ -21,7 +21,7 @@ import {
 import { writeAudit } from "@/lib/audit";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { EMAIL_TAKEN_MESSAGE, LAST_SUPER_ADMIN_MESSAGE, withFriendlyDbErrors } from "@/lib/db-errors";
-import { assertLoginAllowed, clearLoginFailures, LoginRateLimitError, recordLoginFailure } from "@/lib/auth-rate";
+import { LoginRateLimitError, releaseLoginAttempt, reserveLoginAttempt, type LoginLimit } from "@/lib/auth-rate";
 
 const BCRYPT_ROUNDS = 12;
 
@@ -361,9 +361,11 @@ export async function resetUserPassword(
  */
 export async function changeOwnPassword(actor: SessionUser, input: unknown): Promise<{ sessionVersion: number }> {
   const data = passwordChangeSchema.parse(input);
-  const limitKey = `password-change:${actor.id}`;
+  // Each attempt is counted before the current password is checked (one atomic statement),
+  // so a burst of parallel guesses cannot all get past the limit.
+  const limits: LoginLimit[] = [{ key: `password-change:${actor.id}`, max: 8, clearOnSuccess: true }];
   try {
-    await assertLoginAllowed(limitKey);
+    await reserveLoginAttempt(limits);
   } catch (error) {
     if (error instanceof LoginRateLimitError) throw new ValidationError(error.message);
     throw error;
@@ -371,10 +373,9 @@ export async function changeOwnPassword(actor: SessionUser, input: unknown): Pro
   const user = await prisma.user.findUnique({ where: { id: actor.id }, select: { passwordHash: true, active: true } });
   if (!user || !user.active) throw new NotFoundError("User not found");
   if (!(await bcrypt.compare(data.currentPassword, user.passwordHash))) {
-    await recordLoginFailure(limitKey);
     throw new ValidationError("Your current password is incorrect");
   }
-  await clearLoginFailures(limitKey);
+  await releaseLoginAttempt(limits);
   const passwordHash = await bcrypt.hash(data.newPassword, BCRYPT_ROUNDS);
   return prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({

@@ -35,7 +35,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { can, type Action } from "@/lib/permissions";
-import { send } from "@/lib/client-api";
 import { cn } from "cn";
 import migMark from "@/assets/mig-mark.png";
 
@@ -105,7 +104,7 @@ function Wordmark({ onNavigate }: { onNavigate?: () => void }) {
     <Link
       href="/"
       onClick={onNavigate}
-      className="-mx-1.5 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring/40"
+      className="-mx-1.5 flex h-8 items-center gap-2 rounded-md px-1.5 outline-none hover:bg-sidebar-accent/70 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <LogoMark />
       {/* The logo reads "MiG"; keep the full product name for screen readers. */}
@@ -141,7 +140,13 @@ export function AppShell({
     if (signingOut) return;
     setSigningOut(true);
     try {
-      await send("/api/auth/logout", "POST");
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      // 401: the session had already ended (expired or invalid cookie), so the person is
+      // signed out either way; send them to the login page instead of showing an error.
+      if (!response.ok && response.status !== 401) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Could not sign out. Try again.");
+      }
       // A full page load clears every page this browser tab has cached for the
       // signed-out user, and costs one request instead of a push plus a refresh.
       window.location.replace("/login");
@@ -177,7 +182,7 @@ export function AppShell({
                       onClick={close}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "group/nav relative flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:h-7",
+                        "group/nav relative flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-7",
                         active
                           ? "bg-sidebar-accent text-sidebar-accent-foreground"
                           : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
@@ -218,7 +223,7 @@ export function AppShell({
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger
-            className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left transition-colors outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring/40 data-popup-open:bg-sidebar-accent"
+            className="flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left transition-colors outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-sidebar-accent"
             aria-label="Account menu"
           >
             <Avatar size="sm">

@@ -34,6 +34,12 @@ export function PasswordChangeForm({ homePath, required }: { homePath: string; r
     try {
       await send("/api/account/password", "POST", { currentPassword: current, newPassword: next });
       toast.success(required ? "Password set. Welcome to MiG Payments." : "Password changed. Other devices were signed out.");
+      // Clear the form: when this page is also the person's home page (a role with no page
+      // permissions), the navigation below keeps this component mounted.
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setPending(false);
       // The API re-issued this device's session cookie; refresh so the layout re-reads it.
       router.replace(homePath);
       router.refresh();

@@ -164,7 +164,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                   </Avatar>
                   <div className="min-w-0 flex-1">
                     <RoleUserName user={user} />
-                    <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                    <p className="truncate text-xs text-muted-foreground" title={user.email}>{user.email}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <UserStatusBadge active={user.active} />
                       {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
@@ -193,7 +193,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                         <RoleUserName user={user} />
                       </div>
                     </TableCell>
-                    <TableCell className="max-w-72 truncate text-muted-foreground">{user.email}</TableCell>
+                    <TableCell className="max-w-72 truncate text-muted-foreground" title={user.email}>{user.email}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5">
                         <UserStatusBadge active={user.active} />
@@ -206,7 +206,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                           {formatRelative(user.lastLoginAt)}
                         </time>
                       ) : (
-                        <span className="text-subtle-foreground">Never</span>
+                        <span>Never</span>
                       )}
                     </TableCell>
                   </TableRow>

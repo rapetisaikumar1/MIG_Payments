@@ -19,6 +19,7 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/report-filters";
 import { runReport } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
+import { firstParam } from "@/lib/search-params";
 
 export const metadata = { title: "Reports" };
 
@@ -38,8 +39,10 @@ export default async function ReportsPage({
   const canExport = can(user, "report:export");
   const raw = await searchParams;
   const params = new URLSearchParams();
+  // A repeated key keeps its first value, as URLSearchParams.get does in the CSV export.
   for (const [key, value] of Object.entries(raw)) {
-    if (typeof value === "string") params.set(key, value);
+    const first = firstParam(value);
+    if (first !== undefined) params.set(key, first);
   }
   const filters = filtersFromSearch(params);
   const report = await runReport(filters);
@@ -170,7 +173,7 @@ export default async function ReportsPage({
                     <Link href={`/consultants/${row.consultantId}`} className="font-medium hover:underline">
                       {row.consultantName}
                     </Link>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
                       {row.planLabel} <span className="text-subtle-foreground">·</span> <span className="tabular">#{row.sequence}</span>
                     </p>
                   </div>

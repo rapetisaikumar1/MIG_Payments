@@ -7,20 +7,21 @@ import { PageHeader } from "@/components/page-header";
 import { QuickUpdateTable } from "@/components/quick-update-table";
 import { Money } from "@/components/money";
 import { StatCard, StatGrid } from "@/components/stat-card";
-import { currentMonthISO, formatMonthLabel, shiftMonth, todayISO } from "@/lib/dates";
+import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from "@/lib/dates";
 import { listMonthInstalments } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
+import { firstParams, type SearchParamValue } from "@/lib/search-params";
 
 export const metadata = { title: "This month" };
 
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
-  const params = await searchParams;
-  const requested = params.month && /^\d{4}-\d{2}$/.test(params.month) ? params.month : currentMonthISO();
+  const params = firstParams(await searchParams, ["month"] as const);
+  const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
   const user = await requirePagePermission("dashboard:view");
   const rows = await listMonthInstalments(requested);
   const canRecord = user ? can(user, "payment:record") : false;

@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { isDateOnly, parseDateOnly, todayISO } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
+import { writeOffCents } from "@/lib/closure";
 import { afterWrite } from "@/lib/google/sync";
 import { toPlanView } from "@/lib/serialize";
 
@@ -141,6 +142,11 @@ export async function updatePlan(actor: SessionUser, planId: string, input: unkn
     if (data.instalments) {
       const { rows, total } = normalizeRows(data.instalments);
       const keptIds = new Set(rows.map((row) => row.id).filter(Boolean) as string[]);
+      // The same instalment listed twice would be updated twice (keeping one row) while the
+      // plan total counted it twice, leaving the total out of step with the schedule.
+      if (keptIds.size !== rows.filter((row) => row.id).length) {
+        throw new ValidationError("Each instalment can appear only once. Reload the page and try again.");
+      }
       for (const current of existing.instalments) {
         if (!keptIds.has(current.id) && current.amountReceivedCents > 0) {
           throw new ValidationError(
@@ -278,10 +284,7 @@ export async function closePlanEarly(actor: SessionUser, planId: string, input: 
   if (existing.status === "CANCELLED") throw new ValidationError("A cancelled plan cannot be closed early");
   if (existing.status === "COMPLETED") throw new ValidationError("This plan is already paid in full");
 
-  const writtenOff = existing.instalments.reduce(
-    (sum, row) => sum + Math.max(0, row.amountDueCents - row.amountReceivedCents),
-    0,
-  );
+  const writtenOff = writeOffCents(existing.instalments);
   const confirmed = existing.instalments.reduce(
     (sum, row) => sum + (row.verificationStatus === "CONFIRMED" ? row.amountReceivedCents : 0),
     0,

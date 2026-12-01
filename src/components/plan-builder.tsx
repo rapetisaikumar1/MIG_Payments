@@ -17,7 +17,7 @@ import { FormField } from "@/components/form-field";
 import { send } from "@/lib/client-api";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
 import { generateSchedule, ScheduleError } from "@/lib/schedule";
-import { formatDisplayDate } from "@/lib/dates";
+import { formatDisplayDate, isDateOnly } from "@/lib/dates";
 
 type Row = { dueDate: string; amount: string };
 
@@ -235,7 +235,9 @@ export function PlanBuilder({
               </TableHeader>
               <TableBody>
                 {rows.map((row, index) => (
-                  <TableRow key={`${row.dueDate}-${index}`}>
+                  // Keyed by position: rows are never reordered here, and a key that includes the
+                  // date would remount the row on every keystroke in its date input (losing focus).
+                  <TableRow key={index}>
                     <TableCell className="tabular text-muted-foreground">{index + 1}</TableCell>
                     <TableCell className="py-1.5">
                       <Input
@@ -263,9 +265,12 @@ export function PlanBuilder({
                     <TableCell
                       className={cn("text-[13px]", parsedRows[index]?.error ? "text-danger" : "tabular text-muted-foreground")}
                     >
-                      {parsedRows[index]?.amountCents !== null && row.dueDate
-                        ? formatDisplayDate(row.dueDate)
-                        : parsedRows[index]?.error}
+                      {/* The date can be mid-edit (year "0002" while typing), which formatDisplayDate rejects. */}
+                      {parsedRows[index]?.amountCents === null
+                        ? parsedRows[index]?.error
+                        : row.dueDate && isDateOnly(row.dueDate)
+                          ? formatDisplayDate(row.dueDate)
+                          : null}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import Form from "next/form";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { AuditActionBadge, humanizeAuditAction, humanizeEntityType } from "@/components/audit-action-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,14 +14,16 @@ import { PageHeader } from "@/components/page-header";
 import { appTimeZone, formatTimestamp, isDateOnly } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { requirePagePermission } from "@/lib/session";
+import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
+import { AUDIT_PAGE_SIZE, auditPageCount, auditPageRedirect, parseAuditPage } from "./pagination";
 
 export const metadata = { title: "Audit log" };
 
-const PAGE_SIZE = 50;
 const SYSTEM_ACTOR = "system";
 
-type AuditSearch = { q?: string; actor?: string; action?: string; entity?: string; from?: string; to?: string; page?: string };
+const AUDIT_PARAMS = ["q", "actor", "action", "entity", "from", "to", "page"] as const;
+type AuditSearch = Partial<Record<(typeof AUDIT_PARAMS)[number], SearchParamValue>>;
 
 export default async function AuditPage({
   searchParams,
@@ -28,7 +31,7 @@ export default async function AuditPage({
   searchParams: Promise<AuditSearch>;
 }) {
   await requirePagePermission("audit:view");
-  const params = await searchParams;
+  const params = firstParams(await searchParams, AUDIT_PARAMS);
   const term = params.q?.trim();
   const from = params.from && isDateOnly(params.from) ? params.from : "";
   const to = params.to && isDateOnly(params.to) ? params.to : "";
@@ -49,16 +52,15 @@ export default async function AuditPage({
   if (from) filters.push({ createdAt: { gte: startOfDay(from) } });
   if (to) filters.push({ createdAt: { lt: startOfDay(to, 1) } });
   const where: Prisma.AuditLogWhereInput | undefined = filters.length ? { AND: filters } : undefined;
-  const requestedPage = Number.parseInt(params.page ?? "1", 10);
-  const page = Number.isFinite(requestedPage) && requestedPage > 1 ? requestedPage : 1;
+  const page = parseAuditPage(params.page);
 
   const [entries, total, actors, actions, entities] = await Promise.all([
     prisma.auditLog.findMany({
       where,
       // Newest first; id breaks ties so pages don't overlap when timestamps collide.
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
+      skip: (page - 1) * AUDIT_PAGE_SIZE,
+      take: AUDIT_PAGE_SIZE,
     }),
     prisma.auditLog.count({ where }),
     prisma.auditLog.findMany({
@@ -70,9 +72,9 @@ export default async function AuditPage({
     prisma.auditLog.findMany({ distinct: ["entityType"], select: { entityType: true }, orderBy: { entityType: "asc" } }),
   ]);
   const filtered = Boolean(term || params.actor || params.action || params.entity || from || to);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const firstShown = entries.length ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const lastShown = (page - 1) * PAGE_SIZE + entries.length;
+  const pageCount = auditPageCount(total);
+  const firstShown = entries.length ? (page - 1) * AUDIT_PAGE_SIZE + 1 : 0;
+  const lastShown = (page - 1) * AUDIT_PAGE_SIZE + entries.length;
   const pageHref = (target: number) => {
     const query = new URLSearchParams();
     for (const key of ["q", "actor", "action", "entity", "from", "to"] as const) {
@@ -83,6 +85,10 @@ export default async function AuditPage({
     const text = query.toString();
     return text ? `/audit?${text}` : "/audit";
   };
+  // A page number past the end (stale link, hand-edited URL, entries filtered away):
+  // go to the last page instead of an empty list whose Previous link is also empty.
+  const lastPage = auditPageRedirect(page, total);
+  if (lastPage !== null) redirect(pageHref(lastPage));
 
   return (
     <div>
@@ -193,7 +199,7 @@ export default async function AuditPage({
                       <span className="ml-auto text-xs text-muted-foreground tabular">{formatTimestamp(entry.createdAt)}</span>
                     </div>
                     <p className="mt-1.5 text-[13px] break-words">{entry.summary}</p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground" title={`${entry.actorName || "System"} · ${entry.actorEmail || "no email"}`}>
                       {entry.actorName || "System"} · {entry.actorEmail || "no email"}
                     </p>
                     <ChangeDetails before={entry.before} after={entry.after} />
@@ -218,8 +224,8 @@ export default async function AuditPage({
                     <TableRow key={entry.id} className={cn("[&>td]:align-top", quiet && "[&_td]:text-muted-foreground")}>
                       <TableCell className="text-muted-foreground tabular">{formatTimestamp(entry.createdAt)}</TableCell>
                       <TableCell className="max-w-60">
-                        <p className={cn("truncate", !quiet && "font-medium")}>{entry.actorName || "System"}</p>
-                        <p className="truncate text-xs text-muted-foreground">{entry.actorEmail || "no email"}</p>
+                        <p className={cn("truncate", !quiet && "font-medium")} title={entry.actorName || "System"}>{entry.actorName || "System"}</p>
+                        <p className="truncate text-xs text-muted-foreground" title={entry.actorEmail || "no email"}>{entry.actorEmail || "no email"}</p>
                       </TableCell>
                       <TableCell>
                         <AuditActionBadge action={entry.action} />

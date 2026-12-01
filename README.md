@@ -150,7 +150,7 @@ See `.env.example` for the full list.
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string the app uses. On Supabase: the transaction pooler (port 6543) with `?pgbouncer=true&connection_limit=1` |
 | `DIRECT_URL` | Connection used only by `prisma migrate`. On Supabase: the session pooler or direct connection (port 5432) |
-| `AUTH_SECRET` | Signs the session cookie. Use at least 16 random characters. |
+| `AUTH_SECRET` | Signs the session cookie. Use 32 or more random characters (the app refuses anything shorter than 16). |
 | `SESSION_HOURS` | Session length. Default 12. |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | Initial admin for the seed |
 | `APP_TIMEZONE` | Calendar for “today”, overdue, and the monthly list. Default `America/Toronto`. |
@@ -195,8 +195,9 @@ A daily backup is an `.xlsx` workbook (`mig-payments-backup-YYYY-MM-DD.xlsx`) up
 
 1. Create a Google Sheet. The spreadsheet id is the long id in the URL: `https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit`.
 2. Click Share and add the service account email as **Editor**.
-3. Create a folder in Google Drive for backups. Open it and copy the folder id from the URL: `https://drive.google.com/drive/folders/<FOLDER_ID>`.
-4. Share that folder with the same service account email as **Editor** (or Content manager). The service account cannot see files that are not shared with it, including files in “My Drive”.
+3. Create the backup folder inside a **Shared drive** (Google Workspace), not in “My Drive”. Service accounts have no storage quota of their own, so uploads into a folder in someone’s My Drive fail with “Service Accounts do not have storage quota”, and no backup or screenshot copy is stored. Open the folder and copy the folder id from the URL: `https://drive.google.com/drive/folders/<FOLDER_ID>`.
+4. Add the service account email as a member of that Shared drive (or of the folder) with **Content manager** access. The service account cannot see files that are not shared with it.
+5. After the first backup, open **Google sync** and check that the last backup time is set and no backup error is shown.
 
 ### Set the variables
 
@@ -248,6 +249,8 @@ The app runs on Vercel. Postgres and screenshot files live in Supabase.
 ```bash
 DATABASE_URL="$DIRECT_URL" npx prisma migrate deploy
 ```
+
+Use only `migrate deploy` against production, never `npm run db:migrate` (`prisma migrate dev`), which can offer to reset the database. Keep the project `.env` pointed at the local stack. If you need production values on your machine, pass them for a single command as above instead of saving them in `.env`, because `npm run dev`, `npm run db:migrate`, and `npx prisma studio` all read `.env`.
 
 **Background work**: `vercel.json` schedules `/api/cron/sync` and `/api/cron/backup` once a day (the most the Hobby plan allows; change the schedules on Pro). Vercel sends `Authorization: Bearer $CRON_SECRET`. Sync after each change runs after the response is sent, using Next.js `after()`.
 

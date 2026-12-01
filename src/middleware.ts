@@ -86,7 +86,9 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = "";
-    if (pathname !== "/") url.searchParams.set("next", safeNextPath(pathname));
+    // Keep the query too, so a signed-out visit to a filtered list returns to the same filters.
+    const target = pathname + request.nextUrl.search;
+    if (target !== "/") url.searchParams.set("next", safeNextPath(target));
     const response = NextResponse.redirect(url);
     if (token) response.cookies.delete(SESSION_COOKIE);
     return response;

@@ -17,6 +17,7 @@ export const metadata: Metadata = {
     template: "%s · MiG Payments",
   },
   description: "Payment plans for consultants placed by MiG.",
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

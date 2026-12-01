@@ -17,6 +17,7 @@ import { formatDisplayDate } from "@/lib/dates";
 import { listVerificationQueue } from "@/lib/queries";
 import { allowManagerSelfVerification, can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
+import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
 export const metadata = { title: "Pending verification" };
@@ -24,12 +25,13 @@ export const metadata = { title: "Pending verification" };
 export default async function VerificationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; currency?: string; q?: string }>;
+  searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
   const user = await requirePagePermission("payment:verify");
-  const params = await searchParams;
+  const params = firstParams(await searchParams, ["status", "currency", "q"] as const);
   const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
-  const status = params.status || "PENDING";
+  const status =
+    params.status === "CONFIRMED" || params.status === "REJECTED" || params.status === "ALL" ? params.status : "PENDING";
   const queue = await listVerificationQueue({ status, currency, q: params.q });
   const selfCheck = !allowManagerSelfVerification();
 
@@ -109,7 +111,7 @@ export default async function VerificationPage({
               <span>Consultant</span>
               <span>Due</span>
               <span className="text-right">Received</span>
-              <span>Method / Reference</span>
+              <span title="Method / Reference">Method / Reference</span>
               <span>Recorded by</span>
               <span>Screenshot</span>
               <span>Status</span>
@@ -161,7 +163,7 @@ export default async function VerificationPage({
                         </p>
                       ) : null}
                     </div>
-                    <div className="min-w-0 truncate text-muted-foreground @min-[62rem]:text-foreground">
+                    <div className="min-w-0 truncate text-muted-foreground @min-[62rem]:text-foreground" title={row.recordedByName || "unknown"}>
                       <span className="@min-[62rem]:hidden">Recorded by </span>
                       {row.recordedByName || "unknown"}
                     </div>

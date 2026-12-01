@@ -43,6 +43,8 @@ function securityHeaders() {
     // SAMEORIGIN, not DENY: the app frames its own /api/proofs responses.
     { key: "X-Frame-Options", value: "SAMEORIGIN" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+    // Internal tool: keep every page (including /login) out of search engines.
+    { key: "X-Robots-Tag", value: "noindex, nofollow" },
   ];
   if (isProduction) {
     headers.push(
@@ -55,9 +57,14 @@ function securityHeaders() {
 }
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   serverExternalPackages: ["@googleapis/sheets", "@googleapis/drive", "exceljs", "bcryptjs"],
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders() }];
+    return [
+      { source: "/:path*", headers: securityHeaders() },
+      // API responses hold account and payment data: never store them in a browser or proxy cache.
+      { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
+    ];
   },
 };
 

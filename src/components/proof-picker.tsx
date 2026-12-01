@@ -18,6 +18,7 @@ export type ExistingProof = {
 
 const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp", "application/pdf"]);
 const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_FILES = 8;
 
 export function ProofPicker({
   existing,
@@ -61,6 +62,12 @@ export function ProofPicker({
         continue;
       }
       accepted.push(file);
+    }
+    // A payment holds at most MAX_FILES; say so instead of silently dropping the extra files.
+    const room = Math.max(0, MAX_FILES - existing.length - pending.length);
+    if (accepted.length > room) {
+      toast.error(`A payment can have at most ${MAX_FILES} files. ${room ? `Only ${room} more can be added.` : "Remove one first."}`);
+      accepted.splice(room);
     }
     if (accepted.length) onAdd(accepted);
   }

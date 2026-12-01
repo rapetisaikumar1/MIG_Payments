@@ -1,6 +1,7 @@
 import { Clock } from "lucide-react";
 import { LoginForm } from "@/components/login-form";
 import { safeNextPath as safeNext } from "@/lib/safe-redirect";
+import { firstParam, type SearchParamValue } from "@/lib/search-params";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Image from "next/image";
 import migLogo from "@/assets/mig-logo.png";
@@ -10,7 +11,7 @@ export const metadata = { title: "Sign in" };
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; expired?: string }>;
+  searchParams: Promise<{ next?: SearchParamValue; expired?: SearchParamValue }>;
 }) {
   const params = await searchParams;
   const flag = process.env.SHOW_DEMO_HINTS;
@@ -38,7 +39,7 @@ export default async function LoginPage({
                 <AlertDescription className="text-foreground">Your session ended. Sign in again to continue.</AlertDescription>
               </Alert>
             ) : null}
-            <LoginForm nextPath={safeNext(params.next)} />
+            <LoginForm nextPath={safeNext(firstParam(params.next))} />
           </div>
 
           {showDemo ? (

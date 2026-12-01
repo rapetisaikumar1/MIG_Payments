@@ -79,7 +79,10 @@ export function PlanEditor({
     setPending(true);
     setError(null);
     try {
-      await send(`/api/plans/${planId}`, "PATCH", {
+      const saved = await send<{
+        status: PlanStatus;
+        instalments: { id: string; dueDate: string; amountDueCents: number; amountReceivedCents: number }[];
+      }>(`/api/plans/${planId}`, "PATCH", {
         label,
         notes,
         status,
@@ -89,6 +92,17 @@ export function PlanEditor({
           amountCents: parsed[index],
         })),
       });
+      // The server re-sorts instalments by due date and derives the plan status, so show
+      // what was saved rather than the rows as typed.
+      setStatus(saved.status);
+      setRows(
+        saved.instalments.map((row) => ({
+          id: row.id,
+          dueDate: row.dueDate,
+          amount: centsToInput(row.amountDueCents),
+          receivedCents: row.amountReceivedCents,
+        })),
+      );
       toast.success("Plan updated");
       router.refresh();
     } catch (err) {
@@ -192,7 +206,7 @@ export function PlanEditor({
                       }
                     />
                   </TableCell>
-                  <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-subtle-foreground"}>
+                  <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-muted-foreground"}>
                     {formatMoney(row.receivedCents, currency)}
                   </TableCell>
                 </TableRow>

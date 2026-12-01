@@ -77,19 +77,28 @@ export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canR
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <QuickRow key={row.instalmentId} row={row} canRecord={canRecord} today={today} />
+              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} />
             ))}
           </TableBody>
         </Table>
       </div>
       <ul className="divide-y divide-border @min-[58rem]:hidden">
         {rows.map((row) => (
-          <QuickRow key={row.instalmentId} row={row} canRecord={canRecord} today={today} stacked />
+          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} stacked />
         ))}
       </ul>
       </div>
     </DataTableShell>
   );
+}
+
+/**
+ * The row's inputs are local state seeded from the saved values. Keying on those values resets
+ * the inputs when a save (or someone else) changes them; otherwise, after "Mark paid", the row
+ * would still hold the old empty amount and its next Save would clear the payment.
+ */
+function rowKey(row: Row) {
+  return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.method, row.reference].join("|");
 }
 
 const verificationVariant = { PENDING: "violet", CONFIRMED: "success", REJECTED: "danger" } as const;
@@ -122,13 +131,24 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
   async function save(markPaid: boolean) {
     setPending(true);
     try {
-      await send(`/api/instalments/${row.instalmentId}`, "PATCH", {
+      const saved = await send<{
+        amountReceivedCents: number;
+        dateReceived: string | null;
+        method: string | null;
+        reference: string | null;
+      }>(`/api/instalments/${row.instalmentId}`, "PATCH", {
         amountReceived: markPaid ? centsToInput(row.amountDueCents) : amount || "0",
         dateReceived: markPaid ? dateReceived || today : dateReceived || null,
         method: method || null,
         reference: reference || null,
         markPaid,
       });
+      // Show what was saved straight away (the refresh that re-keys this row can arrive later),
+      // so a quick second Save after "Mark paid" does not send the old empty amount.
+      setAmount(saved.amountReceivedCents ? centsToInput(saved.amountReceivedCents) : "");
+      setDateReceived(saved.dateReceived ?? "");
+      setMethod(saved.method ?? "");
+      setReference(saved.reference ?? "");
       if (files.length) await uploadProofFiles(row.instalmentId, files);
       setFiles([]);
       toast.success(`${row.consultantName} updated. Waiting for verification.`);
@@ -197,7 +217,7 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 text-[13px]">
             {nameLink}
-            <p className="truncate text-xs text-muted-foreground">{planLine}</p>
+            <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>{planLine}</p>
           </div>
           <div className="shrink-0 text-right text-[13px]">
             <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />

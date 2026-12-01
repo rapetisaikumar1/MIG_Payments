@@ -17,7 +17,7 @@ import { ProofGallery } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
-import { CLOSURE_REASON_LABELS, planStatusLabel } from "@/lib/closure";
+import { CLOSURE_REASON_LABELS, planStatusLabel, writeOffCents } from "@/lib/closure";
 import { getConsultant } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { getSession, requirePagePermission } from "@/lib/session";
@@ -72,7 +72,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
           <>
             <span>
               <span className="sr-only">Phone: </span>
-              <span className="tabular">{consultant.phone}</span>
+              <span>{consultant.phone}</span>
             </span>
             <span aria-hidden className="-mx-1.5 text-subtle-foreground">
               ·
@@ -173,7 +173,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                       currency={plan.currency}
                       totalCents={plan.totalAmountCents}
                       confirmedCents={plan.confirmedCents}
-                      writtenOffCents={plan.outstandingCents}
+                      writtenOffCents={writeOffCents(plan.instalments)}
                       today={today}
                     />
                   ) : null}
@@ -329,7 +329,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             <Money
                               cents={instalment.amountReceivedCents}
                               currency={plan.currency}
-                              className={cn(!instalment.amountReceivedCents && "text-subtle-foreground")}
+                              className={cn(!instalment.amountReceivedCents && "text-muted-foreground")}
                             />
                           </TableCell>
                           <TableCell className="tabular">

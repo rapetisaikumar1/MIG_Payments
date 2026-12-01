@@ -14,6 +14,7 @@ import { PageHeader } from "@/components/page-header";
 import { listConsultants } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
+import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
 export const metadata = { title: "Consultants" };
@@ -21,9 +22,9 @@ export const metadata = { title: "Consultants" };
 export default async function ConsultantsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; currency?: string; archived?: string }>;
+  searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
-  const params = await searchParams;
+  const params = firstParams(await searchParams, ["q", "currency", "archived"] as const);
   const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
   const user = await requirePagePermission("consultant:view");
   const canCreate = user ? can(user, "consultant:create") : false;
@@ -121,7 +122,7 @@ export default async function ConsultantsPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2">
-                      <Link href={`/consultants/${consultant.id}`} className="truncate text-[13px] font-medium text-foreground hover:underline">
+                      <Link href={`/consultants/${consultant.id}`} className="truncate text-[13px] font-medium text-foreground hover:underline" title={consultant.name}>
                         {consultant.name}
                       </Link>
                       {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
@@ -132,7 +133,7 @@ export default async function ConsultantsPage({
                       className={cn("shrink-0 text-[13px]", consultant.outstandingCents > 0 ? "font-medium" : "text-muted-foreground")}
                     />
                   </div>
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="truncate text-xs text-muted-foreground" title={`${consultant.phone} · ${consultant.email}`}>
                     {consultant.phone} · {consultant.email}
                   </p>
                   <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -174,7 +175,7 @@ export default async function ConsultantsPage({
                           </Link>
                           {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
                         </div>
-                        <p className="max-w-52 truncate text-xs text-muted-foreground sm:max-w-none">
+                        <p className="max-w-52 truncate text-xs text-muted-foreground sm:max-w-none" title={`${consultant.phone} · ${consultant.email}`}>
                           {consultant.phone} · {consultant.email}
                         </p>
                       </div>

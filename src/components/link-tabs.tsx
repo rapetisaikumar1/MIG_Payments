@@ -28,7 +28,7 @@ export function LinkTabs({
                 href={item.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "relative -mb-px inline-flex h-9 items-center border-b-2 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring/25",
+                  "relative -mb-px inline-flex h-9 items-center border-b-2 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   current
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:border-input hover:text-foreground",
@@ -76,7 +76,7 @@ export function SegmentedLinks({
                 href={item.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "inline-flex h-full w-full items-center justify-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/25",
+                  "inline-flex h-full w-full items-center justify-center gap-1.5 rounded-sm px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   current ? "bg-card text-foreground ring-1 ring-border" : "text-muted-foreground hover:text-foreground",
                 )}
               >

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useRef, useState } from "react";
 import Link from "next/link";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -141,13 +141,14 @@ export function UserActionBar({ user }: { user: DialogUser }) {
 
 export function AddUserButton({ assignableRoles }: { assignableRoles: readonly AssignableRole[] }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      <Button ref={triggerRef} onClick={() => setOpen(true)}>
         <Plus aria-hidden />
         Add user
       </Button>
-      <AddUserDialog open={open} onOpenChange={setOpen} assignableRoles={assignableRoles} />
+      <AddUserDialog open={open} onOpenChange={setOpen} assignableRoles={assignableRoles} finalFocus={triggerRef} />
     </>
   );
 }

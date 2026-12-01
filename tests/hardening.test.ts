@@ -36,7 +36,8 @@ describe("login rate limiting (Postgres-backed)", () => {
       expect(res.status).toBe(400);
       expect((await res.json()).error).toBe("Email or password is incorrect");
     }
-    const row = await prisma.loginAttempt.findUnique({ where: { key: "admin@example.com" } });
+    // Counted per account from this client (no proxy headers in tests: "unknown").
+    const row = await prisma.loginAttempt.findUnique({ where: { key: "login:unknown:admin@example.com" } });
     expect(row?.count).toBe(8);
 
     const blocked = await login("admin@example.com", "Testpass123");

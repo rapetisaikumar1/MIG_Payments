@@ -24,3 +24,11 @@ export function planStatusLabel(status: PlanStatus): string {
       return "Closed early";
   }
 }
+
+/**
+ * What closing a plan early writes off: the unpaid part of each instalment. An overpaid
+ * instalment does not reduce what is still owed on the others.
+ */
+export function writeOffCents(instalments: { amountDueCents: number; amountReceivedCents: number }[]): number {
+  return instalments.reduce((sum, row) => sum + Math.max(0, row.amountDueCents - row.amountReceivedCents), 0);
+}

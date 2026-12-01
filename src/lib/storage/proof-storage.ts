@@ -141,7 +141,8 @@ export class SupabaseProofStorage implements ProofStorage {
 }
 
 export function proofStorageFromEnv(env: Record<string, string | undefined> = process.env): ProofStorage {
-  const backend = env.PROOF_STORAGE?.trim().toLowerCase() || "local";
+  // Serverless disks are ephemeral, so on Vercel an unset PROOF_STORAGE means Supabase.
+  const backend = env.PROOF_STORAGE?.trim().toLowerCase() || (env.VERCEL ? "supabase" : "local");
   if (backend === "local") return new LocalProofStorage();
   if (backend === "supabase") {
     const url = env.SUPABASE_URL?.trim();

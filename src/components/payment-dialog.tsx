@@ -55,13 +55,23 @@ export function PaymentDialog({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(
-    instalment.amountReceivedCents ? centsToInput(instalment.amountReceivedCents) : "",
-  );
-  const [dateReceived, setDateReceived] = useState(instalment.dateReceived ?? "");
-  const [method, setMethod] = useState(instalment.method ?? "");
-  const [reference, setReference] = useState(instalment.reference ?? "");
-  const [notes, setNotes] = useState(instalment.notes ?? "");
+  // The last saved values. The form is reloaded from them each time the dialog opens: this
+  // component stays mounted across router.refresh, so without it the form kept what was typed
+  // before (an empty amount after "Mark full amount paid") and the next save cleared the payment.
+  // They come from the save response first (the refresh can arrive later), then from the props
+  // whenever the server values change (the refresh, or someone else's edit).
+  const propValues = formValues(instalment);
+  const [seen, setSeen] = useState(propValues);
+  const [saved, setSaved] = useState(propValues);
+  if (!sameValues(seen, propValues)) {
+    setSeen(propValues);
+    setSaved(propValues);
+  }
+  const [amount, setAmount] = useState(saved.amount);
+  const [dateReceived, setDateReceived] = useState(saved.dateReceived);
+  const [method, setMethod] = useState(saved.method);
+  const [reference, setReference] = useState(saved.reference);
+  const [notes, setNotes] = useState(saved.notes);
   const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +99,7 @@ export function PaymentDialog({
     setPending(true);
     setError(null);
     try {
-      await send(`/api/instalments/${instalment.id}`, "PATCH", {
+      const result = await send<SavedPayment>(`/api/instalments/${instalment.id}`, "PATCH", {
         amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
         dateReceived: markPaid ? dateReceived || today : dateReceived || null,
         method: method || null,
@@ -97,6 +107,7 @@ export function PaymentDialog({
         notes: notes || null,
         markPaid,
       });
+      setSaved(formValues(result));
       if (files.length) await uploadProofFiles(instalment.id, files);
       toast.success(markPaid ? "Marked paid. Waiting for verification." : "Payment saved. Waiting for verification.");
       setFiles([]);
@@ -109,6 +120,17 @@ export function PaymentDialog({
     }
   }
 
+  function openDialog() {
+    setAmount(saved.amount);
+    setDateReceived(saved.dateReceived);
+    setMethod(saved.method);
+    setReference(saved.reference);
+    setNotes(saved.notes);
+    setFiles([]);
+    setError(null);
+    setOpen(true);
+  }
+
   const verificationNote =
     instalment.verificationStatus === "CONFIRMED" || instalment.verificationStatus === "REJECTED"
       ? " Saving changes sends this payment back to pending verification."
@@ -116,7 +138,7 @@ export function PaymentDialog({
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="sm" onClick={openDialog} aria-label={`Update instalment ${instalment.sequence}`}>
         Update
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -240,5 +262,33 @@ export function PaymentDialog({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+type SavedPayment = {
+  amountReceivedCents: number;
+  dateReceived: string | null;
+  method: string | null;
+  reference: string | null;
+  notes: string | null;
+};
+
+function formValues(row: SavedPayment) {
+  return {
+    amount: row.amountReceivedCents ? centsToInput(row.amountReceivedCents) : "",
+    dateReceived: row.dateReceived ?? "",
+    method: row.method ?? "",
+    reference: row.reference ?? "",
+    notes: row.notes ?? "",
+  };
+}
+
+function sameValues(a: ReturnType<typeof formValues>, b: ReturnType<typeof formValues>) {
+  return (
+    a.amount === b.amount &&
+    a.dateReceived === b.dateReceived &&
+    a.method === b.method &&
+    a.reference === b.reference &&
+    a.notes === b.notes
   );
 }

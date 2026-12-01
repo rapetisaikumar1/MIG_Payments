@@ -15,17 +15,18 @@ import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
 import { listUsers, type UserView } from "@/lib/services/users";
 import { listAssignableRoles } from "@/lib/services/roles";
+import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
 export const metadata = { title: "Users" };
 
-type Search = { q?: string; roleId?: string; status?: string };
+type Search = Partial<Record<"q" | "roleId" | "status", SearchParamValue>>;
 const STATUSES = ["all", "active", "inactive"] as const;
 type Status = (typeof STATUSES)[number];
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<Search> }) {
   const actor = await requirePagePermission("user:view");
-  const params = await searchParams;
+  const params = firstParams(await searchParams, ["q", "roleId", "status"] as const);
   const q = params.q?.trim().slice(0, 160) ?? "";
   const status: Status = STATUSES.includes(params.status as Status) ? (params.status as Status) : "all";
   const roleId = params.roleId?.trim().slice(0, 64) ?? "";
@@ -142,7 +143,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                     <UserAvatar user={user} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <UserName user={user} />
-                      <p className="truncate text-xs text-muted-foreground">{user.email}</p>
+                      <p className="truncate text-xs text-muted-foreground" title={user.email}>{user.email}</p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         <RoleBadge role={user.role} href={roleHref(user.role)} />
                         <UserStatusBadge active={user.active} />
@@ -180,18 +181,18 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <TableBody>
                   {users.map((user) => (
                     <TableRow key={user.id}>
-                      <TableCell>
+                      <TableCell className="max-w-52">
                         <div className="flex items-center gap-2.5">
                           <UserAvatar user={user} />
                           <UserName user={user} />
                         </div>
                       </TableCell>
-                      <TableCell className="max-w-72 truncate text-muted-foreground">{user.email}</TableCell>
+                      <TableCell className="max-w-56 truncate text-muted-foreground" title={user.email}>{user.email}</TableCell>
                       <TableCell>
                         <RoleBadge role={user.role} href={roleHref(user.role)} />
                       </TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <UserStatusBadge active={user.active} />
                           {user.mustChangePassword ? <MustChangePasswordBadge /> : null}
                         </div>
@@ -202,7 +203,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                             {formatRelative(user.lastLoginAt)}
                           </time>
                         ) : (
-                          <span className="text-subtle-foreground">Never</span>
+                          <span>Never</span>
                         )}
                       </TableCell>
                       <TableCell className="text-muted-foreground tabular">
@@ -242,6 +243,7 @@ function UserName({ user }: { user: UserView }) {
           "truncate font-medium outline-none hover:underline focus-visible:underline",
           user.active ? "text-foreground" : "text-muted-foreground",
         )}
+        title={user.name}
       >
         {user.name}
       </Link>

@@ -91,16 +91,29 @@ function toReportRow(row: ReportSource, today: string): ReportRow {
   };
 }
 
+/** Payments waiting for verification, as counted by the queue, the sidebar and the overview. */
+export const pendingVerificationWhere = {
+  verificationStatus: "PENDING",
+  amountReceivedCents: { gt: 0 },
+  waived: false,
+  plan: { consultant: { archived: false } },
+} satisfies Prisma.InstalmentWhereInput;
+
 export async function getOverview() {
   const today = todayISO();
   const month = today.slice(0, 7);
   const range = monthRange(month);
   // The overview page shows none of the proof / recorded-by / verified-by / closed-by
   // fields, so they are not loaded here.
-  const instalments = await prisma.instalment.findMany({
-    where: { plan: { consultant: { archived: false }, status: { not: "CANCELLED" } } },
-    include: { plan: { include: { consultant: true } } },
-  });
+  const [instalments, pendingVerification] = await Promise.all([
+    prisma.instalment.findMany({
+      where: { plan: { consultant: { archived: false }, status: { not: "CANCELLED" } } },
+      include: { plan: { include: { consultant: true } } },
+    }),
+    // Same rows as the verification queue and the sidebar badge: instalments written off by
+    // an early closure leave the queue, so they are not counted as waiting either.
+    prisma.instalment.count({ where: pendingVerificationWhere }),
+  ]);
   const rows = instalments.map((row) => toReportRow(row, today));
   // Same rows as the This month list: instalments written off by an early closure
   // (WAIVED) are no longer due, so they are left out of the count and the sums.
@@ -113,7 +126,6 @@ export async function getOverview() {
   const missed = rows
     .filter((row) => row.status === "MISSED")
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  const pendingVerification = rows.filter((row) => row.verificationStatus === "PENDING").length;
 
   const sumByCurrency = (list: ReportRow[], pick: (row: ReportRow) => number) => {
     const totals = { USD: 0, CAD: 0 };
@@ -262,7 +274,9 @@ export async function runReport(filters: ReportFilters) {
   const q = filters.q?.trim();
   const where: Prisma.InstalmentWhereInput = {
     plan: {
-      status: filters.view === "closed" ? "CLOSED_EARLY" : undefined,
+      // A cancelled plan is no longer collected, so its unpaid instalments are not overdue
+      // (the overview, consultant pages and consultant list leave them out as well).
+      status: filters.view === "closed" ? "CLOSED_EARLY" : filters.view === "missed" ? { not: "CANCELLED" } : undefined,
       consultant: {
         archived: false,
         currency: filters.currency ? filters.currency : undefined,

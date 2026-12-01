@@ -103,10 +103,13 @@ export function AddUserDialog({
   open,
   onOpenChange,
   assignableRoles,
+  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   assignableRoles: readonly AssignableRole[];
+  /** Element that gets focus back when the dialog closes (the "Add user" button). */
+  finalFocus?: React.RefObject<HTMLElement | null>;
 }) {
   const router = useRouter();
   const uid = useId();
@@ -175,7 +178,7 @@ export function AddUserDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" finalFocus={finalFocus}>
         {created ? (
           <>
             <DialogHeader>
