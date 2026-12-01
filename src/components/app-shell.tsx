@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -36,6 +37,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { can, type Action } from "@/lib/permissions";
 import { send } from "@/lib/client-api";
 import { cn } from "cn";
+import migMark from "@/assets/mig-mark.png";
 
 type NavItem = {
   href: string;
@@ -95,17 +97,7 @@ function isActive(pathname: string, item: NavItem) {
 }
 
 function LogoMark({ className }: { className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground",
-        className,
-      )}
-    >
-      M
-    </span>
-  );
+  return <Image src={migMark} alt="" aria-hidden priority className={cn("h-5 w-auto shrink-0", className)} />;
 }
 
 function Wordmark({ onNavigate }: { onNavigate?: () => void }) {

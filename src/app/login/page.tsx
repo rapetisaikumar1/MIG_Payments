@@ -2,6 +2,8 @@ import { Clock } from "lucide-react";
 import { LoginForm } from "@/components/login-form";
 import { safeNextPath as safeNext } from "@/lib/safe-redirect";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import Image from "next/image";
+import migLogo from "@/assets/mig-logo.png";
 
 export const metadata = { title: "Sign in" };
 
@@ -19,16 +21,8 @@ export default async function LoginPage({
     <div className="flex min-h-screen flex-col bg-background">
       <main className="flex flex-1 justify-center px-4 pt-[12vh] pb-10 max-sm:pt-12">
         <div className="w-full max-w-[380px]">
-          <p className="mb-5 flex items-center gap-2">
-            <span
-              aria-hidden
-              className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] leading-none font-semibold text-primary-foreground"
-            >
-              M
-            </span>
-            <span className="text-[13px] font-semibold text-foreground">
-              MiG <span className="font-normal text-muted-foreground">Payments</span>
-            </span>
+          <p className="mb-6">
+            <Image src={migLogo} alt="MiG — Maverick Innogarage" priority className="h-11 w-auto" />
           </p>
 
           <div className="rounded-lg border border-border bg-card p-6">
