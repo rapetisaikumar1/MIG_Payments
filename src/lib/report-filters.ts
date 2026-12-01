@@ -34,8 +34,10 @@ export function filtersToQuery(filters: ReportFilters): string {
   const params = new URLSearchParams();
   params.set("view", filters.view);
   params.set("basis", filters.basis);
-  if (filters.from) params.set("from", filters.from);
-  if (filters.to) params.set("to", filters.to);
+  // Always present, even when empty: filtersFromSearch reads a *missing* from/to on the
+  // received view as "this month", so dropping them would turn an all-dates link into this month.
+  params.set("from", filters.from ?? "");
+  params.set("to", filters.to ?? "");
   if (filters.status) params.set("status", filters.status);
   if (filters.currency) params.set("currency", filters.currency);
   if (filters.q) params.set("q", filters.q);
