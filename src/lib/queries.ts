@@ -240,7 +240,9 @@ export async function listMonthInstalments(month: string) {
     where: {
       dueDate: { gte: parseDateOnly(start), lte: parseDateOnly(end) },
       waived: false,
-      plan: { consultant: { archived: false } },
+      // A cancelled plan doesn't count anywhere money is totalled (same rule as the overview,
+      // consultant totals and reports); it stays visible on the consultant page only.
+      plan: { status: { not: "CANCELLED" }, consultant: { archived: false } },
     },
     include: instalmentInclude,
     orderBy: [{ dueDate: "asc" }, { plan: { consultant: { name: "asc" } } }],
@@ -282,9 +284,9 @@ export async function runReport(filters: ReportFilters) {
   const q = searchTerm(filters.q);
   const where: Prisma.InstalmentWhereInput = {
     plan: {
-      // A cancelled plan is no longer collected, so its unpaid instalments are not overdue
-      // (the overview, consultant pages and consultant list leave them out as well).
-      status: filters.view === "closed" ? "CLOSED_EARLY" : filters.view === "missed" ? { not: "CANCELLED" } : undefined,
+      // A cancelled plan doesn't count in any report (received, missed, all instalments, CSV),
+      // matching the overview, This month and consultant totals.
+      status: filters.view === "closed" ? "CLOSED_EARLY" : { not: "CANCELLED" },
       consultant: {
         archived: false,
         currency: filters.currency ? filters.currency : undefined,

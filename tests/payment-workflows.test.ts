@@ -6,7 +6,7 @@ import { isMonth, monthRange } from "@/lib/dates";
 import { createConsultant } from "@/lib/services/consultants";
 import { closePlanEarly, createPlan, updatePlan } from "@/lib/services/plans";
 import { recordPayment } from "@/lib/services/payments";
-import { getOverview, listVerificationQueue, runReport } from "@/lib/queries";
+import { getOverview, listMonthInstalments, listVerificationQueue, runReport } from "@/lib/queries";
 import { asActor, makeUser, resetDb } from "./helpers";
 
 beforeEach(async () => {
@@ -107,5 +107,30 @@ describe("overview and report counts", () => {
     const [report, overview] = await Promise.all([runReport({ view: "missed", basis: "due" }), getOverview()]);
     expect(report.rows.map((row) => row.planId)).toEqual([live.id]);
     expect(overview.missedCount).toBe(report.rows.length);
+  });
+});
+
+describe("cancelled plans", () => {
+  it("are left out of This month and every report view, but stay on the consultant", async () => {
+    const admin = asActor(await makeUser("ADMIN", "wf-cancelled@example.com"));
+    const staff = asActor(await makeUser("ACCOUNTS_STAFF", "wf-cancelled-staff@example.com"));
+    const live = await planFor(admin, "Live plan", [{ dueDate: "2026-03-10", amountCents: 10_000 }]);
+    const cancelled = await planFor(admin, "Cancelled plan", [{ dueDate: "2026-03-12", amountCents: 20_000 }]);
+    await recordPayment(staff, cancelled.instalments[0].id, { amountReceived: "50.00", dateReceived: "2026-03-12" });
+    await recordPayment(staff, live.instalments[0].id, { amountReceived: "100.00", dateReceived: "2026-03-10" });
+    await updatePlan(admin, cancelled.id, { status: "CANCELLED" });
+
+    const month = await listMonthInstalments("2026-03");
+    expect(month.map((row) => row.planId)).toEqual([live.id]);
+
+    for (const view of ["received", "all", "missed"] as const) {
+      const report = await runReport({ view, basis: "due" });
+      expect(report.rows.some((row) => row.planId === cancelled.id)).toBe(false);
+    }
+    const received = await runReport({ view: "received", basis: "received", from: "2026-03-01", to: "2026-03-31" });
+    expect(received.totals.CAD.receivedCents + received.totals.USD.receivedCents).toBe(10_000);
+
+    const plan = await prisma.paymentPlan.findUniqueOrThrow({ where: { id: cancelled.id } });
+    expect(plan.status).toBe("CANCELLED");
   });
 });
