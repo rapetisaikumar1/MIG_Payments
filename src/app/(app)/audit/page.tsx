@@ -2,27 +2,37 @@ import type { Prisma } from "@prisma/client";
 import Form from "next/form";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChevronRight } from "lucide-react";
-import { AuditActionBadge, humanizeAuditAction, humanizeEntityType } from "@/components/audit-action-badge";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { humanizeAuditAction, humanizeEntityType } from "@/components/audit-action-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTableShell, SearchInput, ToolbarGroup, ToolbarRangeSeparator, toolbarClasses } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
+import { SegmentedLinks } from "@/components/link-tabs";
 import { PageHeader } from "@/components/page-header";
-import { appTimeZone, formatTimestamp, isDateOnly } from "@/lib/dates";
+import { appTimeZone, isDateOnly } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
+import { AuditFeed } from "./audit-feed";
 import { AUDIT_PAGE_SIZE, auditPageCount, auditPageRedirect, parseAuditPage } from "./pagination";
 
 export const metadata = { title: "Audit log" };
 
 const SYSTEM_ACTOR = "system";
+const SESSION_ACTIONS = ["LOGIN", "LOGOUT"];
 
-const AUDIT_PARAMS = ["q", "actor", "action", "entity", "from", "to", "page"] as const;
+const KINDS = [
+  { id: "all", label: "All activity" },
+  { id: "changes", label: "Changes" },
+  { id: "sessions", label: "Sign-ins" },
+] as const;
+type Kind = (typeof KINDS)[number]["id"];
+
+const AUDIT_PARAMS = ["kind", "q", "actor", "action", "entity", "from", "to", "page"] as const;
+const FILTER_KEYS = ["kind", "q", "actor", "action", "entity", "from", "to"] as const;
 type AuditSearch = Partial<Record<(typeof AUDIT_PARAMS)[number], SearchParamValue>>;
 
 export default async function AuditPage({
@@ -32,10 +42,13 @@ export default async function AuditPage({
 }) {
   await requirePagePermission("audit:view");
   const params = firstParams(await searchParams, AUDIT_PARAMS);
+  const kind: Kind = params.kind === "changes" || params.kind === "sessions" ? params.kind : "all";
   const term = params.q?.trim();
   const from = params.from && isDateOnly(params.from) ? params.from : "";
   const to = params.to && isDateOnly(params.to) ? params.to : "";
   const filters: Prisma.AuditLogWhereInput[] = [];
+  if (kind === "changes") filters.push({ action: { notIn: SESSION_ACTIONS } });
+  if (kind === "sessions") filters.push({ action: { in: SESSION_ACTIONS } });
   if (term) {
     filters.push({
       OR: [
@@ -61,6 +74,18 @@ export default async function AuditPage({
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * AUDIT_PAGE_SIZE,
       take: AUDIT_PAGE_SIZE,
+      select: {
+        id: true,
+        createdAt: true,
+        actorName: true,
+        actorEmail: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        summary: true,
+        before: true,
+        after: true,
+      },
     }),
     prisma.auditLog.count({ where }),
     prisma.auditLog.findMany({
@@ -71,78 +96,104 @@ export default async function AuditPage({
     prisma.auditLog.findMany({ distinct: ["action"], select: { action: true }, orderBy: { action: "asc" } }),
     prisma.auditLog.findMany({ distinct: ["entityType"], select: { entityType: true }, orderBy: { entityType: "asc" } }),
   ]);
+  // The kind switch is a view, not a filter: "Clear" keeps it.
   const filtered = Boolean(term || params.actor || params.action || params.entity || from || to);
   const pageCount = auditPageCount(total);
   const firstShown = entries.length ? (page - 1) * AUDIT_PAGE_SIZE + 1 : 0;
   const lastShown = (page - 1) * AUDIT_PAGE_SIZE + entries.length;
-  const pageHref = (target: number) => {
+
+  const href = (overrides: Partial<Record<(typeof FILTER_KEYS)[number], string>>, target = 1) => {
     const query = new URLSearchParams();
-    for (const key of ["q", "actor", "action", "entity", "from", "to"] as const) {
-      const value = params[key];
-      if (value) query.set(key, value);
+    for (const key of FILTER_KEYS) {
+      const value = key in overrides ? overrides[key] : params[key];
+      if (value && !(key === "kind" && value === "all")) query.set(key, value);
     }
     if (target > 1) query.set("page", String(target));
     const text = query.toString();
     return text ? `/audit?${text}` : "/audit";
   };
+  const pageHref = (target: number) => href({}, target);
   // A page number past the end (stale link, hand-edited URL, entries filtered away):
   // go to the last page instead of an empty list whose Previous link is also empty.
   const lastPage = auditPageRedirect(page, total);
   if (lastPage !== null) redirect(pageHref(lastPage));
 
+  const actionOptions = actions
+    .map(({ action }) => action)
+    .filter((action) => (kind === "changes" ? !SESSION_ACTIONS.includes(action) : true));
+  const clearHref = kind === "all" ? "/audit" : `/audit?kind=${kind}`;
+
   return (
     <div>
-      <PageHeader title="Audit log" />
+      <PageHeader title="Audit log" description="Who changed what, and when. Newest first." />
       <DataTableShell
         toolbar={
-          <Form className={toolbarClasses} action="/audit">
-            <SearchInput
-              id="audit-q"
-              name="q"
-              defaultValue={params.q ?? ""}
-              placeholder="Summary, person, or record"
-              aria-label="Search"
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedLinks
+              label="Activity type"
+              active={kind}
+              items={KINDS.map((item) => ({
+                id: item.id,
+                label: item.label,
+                // Sign-ins hide the action and record filters, so don't carry them over.
+                href: href(item.id === "sessions" ? { kind: item.id, action: "", entity: "" } : { kind: item.id }),
+              }))}
+              className="max-sm:w-full"
             />
-            <NativeSelect id="audit-actor" name="actor" defaultValue={params.actor ?? ""} aria-label="Person" className="sm:max-w-44" selectClassName="w-full">
-              <option value="">Anyone</option>
-              {actors.map((actor) => (
-                <option key={actor.actorEmail ?? SYSTEM_ACTOR} value={actor.actorEmail ?? SYSTEM_ACTOR}>
-                  {actor.actorEmail ? actor.actorName || actor.actorEmail : "System"}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect id="audit-action" name="action" defaultValue={params.action ?? ""} aria-label="Action" selectClassName="w-full">
-              <option value="">Any action</option>
-              {actions.map(({ action }) => (
-                <option key={action} value={action}>
-                  {humanizeAuditAction(action)}
-                </option>
-              ))}
-            </NativeSelect>
-            <NativeSelect id="audit-entity" name="entity" defaultValue={params.entity ?? ""} aria-label="Record type" selectClassName="w-full">
-              <option value="">Any record</option>
-              {entities.map(({ entityType }) => (
-                <option key={entityType} value={entityType}>
-                  {humanizeEntityType(entityType)}
-                </option>
-              ))}
-            </NativeSelect>
-            <ToolbarGroup full>
-              <Input id="audit-from" type="date" name="from" defaultValue={from} aria-label="From" className="tabular sm:w-[8.5rem]" />
-              <ToolbarRangeSeparator />
-              <Input id="audit-to" type="date" name="to" defaultValue={to} aria-label="To" className="tabular sm:w-[8.5rem]" />
-            </ToolbarGroup>
-            <ToolbarGroup>
-              <Button type="submit" variant="outline">
-                Filter
-              </Button>
-              {filtered ? (
-                <a href="/audit" className={buttonVariants({ variant: "ghost" })}>
-                  Clear
-                </a>
-              ) : null}
-            </ToolbarGroup>
-          </Form>
+            <Form action="/audit" className={cn(toolbarClasses, "max-sm:w-full")}>
+              {kind !== "all" ? <input type="hidden" name="kind" value={kind} /> : null}
+              <SearchInput
+                id="audit-q"
+                name="q"
+                defaultValue={params.q ?? ""}
+                placeholder="Search activity"
+                aria-label="Search activity"
+              />
+              <NativeSelect id="audit-actor" name="actor" defaultValue={params.actor ?? ""} aria-label="Person" className="sm:max-w-44" selectClassName="w-full">
+                <option value="">Anyone</option>
+                {actors.map((actor) => (
+                  <option key={actor.actorEmail ?? SYSTEM_ACTOR} value={actor.actorEmail ?? SYSTEM_ACTOR}>
+                    {actor.actorEmail ? actor.actorName || actor.actorEmail : "System"}
+                  </option>
+                ))}
+              </NativeSelect>
+              {kind === "sessions" ? null : (
+                <NativeSelect id="audit-action" name="action" defaultValue={params.action ?? ""} aria-label="Action" selectClassName="w-full">
+                  <option value="">Any action</option>
+                  {actionOptions.map((action) => (
+                    <option key={action} value={action}>
+                      {humanizeAuditAction(action)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+              {kind === "sessions" ? null : (
+                <NativeSelect id="audit-entity" name="entity" defaultValue={params.entity ?? ""} aria-label="Record type" selectClassName="w-full">
+                  <option value="">Any record</option>
+                  {entities.map(({ entityType }) => (
+                    <option key={entityType} value={entityType}>
+                      {humanizeEntityType(entityType)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+              <ToolbarGroup full>
+                <Input id="audit-from" type="date" name="from" defaultValue={from} aria-label="From" className="tabular sm:w-[8.5rem]" />
+                <ToolbarRangeSeparator />
+                <Input id="audit-to" type="date" name="to" defaultValue={to} aria-label="To" className="tabular sm:w-[8.5rem]" />
+              </ToolbarGroup>
+              <ToolbarGroup>
+                <Button type="submit" variant="outline">
+                  Filter
+                </Button>
+                {filtered ? (
+                  <Link href={clearHref} className={buttonVariants({ variant: "ghost" })}>
+                    Clear
+                  </Link>
+                ) : null}
+              </ToolbarGroup>
+            </Form>
+          </div>
         }
         footer={
           total ? (
@@ -152,28 +203,16 @@ export default async function AuditPage({
                 {filtered ? " matching these filters" : ""}
               </span>
               {pageCount > 1 ? (
-                <nav aria-label="Audit log pages" className="flex items-center gap-2">
-                  <span className="tabular">
+                <nav aria-label="Audit log pages" className="flex items-center gap-1.5">
+                  <span className="mr-1 tabular">
                     Page {page} of {pageCount}
                   </span>
-                  {page > 1 ? (
-                    <Link href={pageHref(page - 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      Previous
-                    </Link>
-                  ) : (
-                    <span aria-disabled className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      Previous
-                    </span>
-                  )}
-                  {page < pageCount ? (
-                    <Link href={pageHref(page + 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      Next
-                    </Link>
-                  ) : (
-                    <span aria-disabled className={buttonVariants({ variant: "outline", size: "sm" })}>
-                      Next
-                    </span>
-                  )}
+                  <PageLink href={page > 1 ? pageHref(page - 1) : null} label="Previous page">
+                    <ChevronLeft aria-hidden />
+                  </PageLink>
+                  <PageLink href={page < pageCount ? pageHref(page + 1) : null} label="Next page">
+                    <ChevronRight aria-hidden />
+                  </PageLink>
                 </nav>
               ) : null}
             </>
@@ -183,73 +222,35 @@ export default async function AuditPage({
         {entries.length === 0 ? (
           <EmptyState
             bare
-            title="No matching activity yet."
-            description={filtered ? "Try a wider date range or clear the filters." : "Changes to payments, plans, and accounts will be listed here."}
+            title={filtered ? "No activity matches these filters" : kind === "sessions" ? "No sign-ins yet" : "No activity yet"}
+            description={
+              filtered
+                ? "Try a wider date range or clear the filters."
+                : "Changes to payments, plans, consultants, users and roles will be listed here."
+            }
           />
         ) : (
-          <>
-            <ul className="divide-y divide-border md:hidden">
-              {entries.map((entry) => {
-                const quiet = isSession(entry.action);
-                return (
-                  <li key={entry.id} className={cn("px-4 py-3", quiet && "text-muted-foreground")}>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <AuditActionBadge action={entry.action} />
-                      <span className="text-xs text-muted-foreground">{humanizeEntityType(entry.entityType)}</span>
-                      <span className="ml-auto text-xs text-muted-foreground tabular">{formatTimestamp(entry.createdAt)}</span>
-                    </div>
-                    <p className="mt-1.5 text-[13px] break-words">{entry.summary}</p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground" title={`${entry.actorName || "System"} · ${entry.actorEmail || "no email"}`}>
-                      {entry.actorName || "System"} · {entry.actorEmail || "no email"}
-                    </p>
-                    <ChangeDetails before={entry.before} after={entry.after} />
-                  </li>
-                );
-              })}
-            </ul>
-            <Table className="min-w-[860px] max-md:hidden">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-44">Time</TableHead>
-                  <TableHead className="w-52">Person</TableHead>
-                  <TableHead className="w-28">Action</TableHead>
-                  <TableHead className="w-32">Record</TableHead>
-                  <TableHead>Summary</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {entries.map((entry) => {
-                  const quiet = isSession(entry.action);
-                  return (
-                    <TableRow key={entry.id} className={cn("[&>td]:align-top", quiet && "[&_td]:text-muted-foreground")}>
-                      <TableCell className="text-muted-foreground tabular">{formatTimestamp(entry.createdAt)}</TableCell>
-                      <TableCell className="max-w-60">
-                        <p className={cn("truncate", !quiet && "font-medium")} title={entry.actorName || "System"}>{entry.actorName || "System"}</p>
-                        <p className="truncate text-xs text-muted-foreground" title={entry.actorEmail || "no email"}>{entry.actorEmail || "no email"}</p>
-                      </TableCell>
-                      <TableCell>
-                        <AuditActionBadge action={entry.action} />
-                      </TableCell>
-                      <TableCell>{humanizeEntityType(entry.entityType)}</TableCell>
-                      <TableCell className="min-w-80 whitespace-normal">
-                        <p className="break-words">{entry.summary}</p>
-                        <ChangeDetails before={entry.before} after={entry.after} />
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </>
+          <AuditFeed entries={entries} />
         )}
       </DataTableShell>
     </div>
   );
 }
 
-/** Sign-in/out entries are routine; they render quieter than changes to records. */
-function isSession(action: string) {
-  return action === "LOGIN" || action === "LOGOUT";
+function PageLink({ href, label, children }: { href: string | null; label: string; children: React.ReactNode }) {
+  const classes = buttonVariants({ variant: "outline", size: "icon-sm" });
+  if (!href) {
+    return (
+      <span aria-disabled aria-label={label} className={cn(classes, "pointer-events-none opacity-50")}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <Link href={href} aria-label={label} className={classes}>
+      {children}
+    </Link>
+  );
 }
 
 /** Midnight (plus `addDays`) of a YYYY-MM-DD date in the app time zone, as a UTC instant. */
@@ -272,82 +273,4 @@ function startOfDay(iso: string, addDays = 0): Date {
   );
   const asZoned = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
   return new Date(guess.getTime() - (asZoned - guess.getTime()));
-}
-
-
-
-
-function isRecord(value: Prisma.JsonValue | null): value is Prisma.JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function show(value: Prisma.JsonValue | undefined) {
-  if (value === undefined) return "—";
-  if (value === null) return "empty";
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-/** Expandable before/after for entries that stored them. Native <details>, no JS. */
-function ChangeDetails({ before, after }: { before: Prisma.JsonValue | null; after: Prisma.JsonValue | null }) {
-  if (before === null && after === null) return null;
-  const objects = (before === null || isRecord(before)) && (after === null || isRecord(after));
-  const keys = objects
-    ? Array.from(new Set([...Object.keys((before as Prisma.JsonObject | null) ?? {}), ...Object.keys((after as Prisma.JsonObject | null) ?? {})]))
-    : [];
-  return (
-    <details className="group mt-1">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-0.5 rounded-sm text-xs font-medium text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/25 [&::-webkit-details-marker]:hidden">
-        <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-        <span className="group-open:hidden">Show changes</span>
-        <span className="hidden group-open:inline">Hide changes</span>
-      </summary>
-      {objects && keys.length ? (
-        <div className="mt-2 max-w-3xl overflow-x-auto rounded-md border border-border bg-card">
-          <table className="w-full text-xs">
-            <thead className="bg-muted text-left text-muted-foreground">
-              <tr>
-                <th className="px-2.5 py-1.5 font-medium">Field</th>
-                {before !== null ? <th className="px-2.5 py-1.5 font-medium">Before</th> : null}
-                {after !== null ? <th className="px-2.5 py-1.5 font-medium">After</th> : null}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {keys.map((key) => {
-                const prev = isRecord(before) ? before[key] : undefined;
-                const next = isRecord(after) ? after[key] : undefined;
-                const changed = before !== null && after !== null && JSON.stringify(prev) !== JSON.stringify(next);
-                return (
-                  <tr key={key} className="align-top">
-                    <td className="px-2.5 py-1.5 font-medium whitespace-nowrap text-muted-foreground">{key}</td>
-                    {before !== null ? (
-                      <td className={cn("px-2.5 py-1.5 break-all text-foreground", changed && "text-danger line-through decoration-danger/40")}>{show(prev)}</td>
-                    ) : null}
-                    {after !== null ? (
-                      <td className={cn("px-2.5 py-1.5 break-all text-foreground", changed && "font-medium text-success")}>{show(next)}</td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="mt-2 grid max-w-3xl gap-2 sm:grid-cols-2">
-          {before !== null ? <JsonBlock label="Before" value={before} /> : null}
-          {after !== null ? <JsonBlock label="After" value={after} /> : null}
-        </div>
-      )}
-    </details>
-  );
-}
-
-function JsonBlock({ label, value }: { label: string; value: Prisma.JsonValue }) {
-  return (
-    <div className="min-w-0">
-      <p className="mb-1 text-xs text-muted-foreground">{label}</p>
-      <pre className="max-h-64 overflow-auto rounded-md border border-border bg-muted p-2.5 font-mono text-[11px] leading-4 whitespace-pre-wrap break-all">
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    </div>
-  );
 }
