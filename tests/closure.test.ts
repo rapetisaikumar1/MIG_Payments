@@ -35,7 +35,7 @@ async function openPlan(actor: ReturnType<typeof asActor>) {
     instalments: [
       { dueDate: "2026-01-01", amountCents: 10_000 },
       { dueDate: "2026-06-01", amountCents: 10_000 },
-      { dueDate: "2026-12-01", amountCents: 10_000 },
+      { dueDate: "2099-12-01", amountCents: 10_000 }, // stays in the future whatever today is
     ],
   });
 }
@@ -82,7 +82,7 @@ describe("early plan closure", () => {
     const missed = await runReport({ view: "missed", basis: "due" });
     expect(missed.rows.find((row) => row.planId === plan.id)).toBeUndefined();
 
-    const month = await listMonthInstalments("2026-12");
+    const month = await listMonthInstalments("2099-12");
     expect(month.find((row) => row.planId === plan.id)).toBeUndefined();
 
     const queue = await listVerificationQueue({ status: "PENDING" });

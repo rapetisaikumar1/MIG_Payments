@@ -5,14 +5,15 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { QuickUpdateTable } from "@/components/quick-update-table";
-import { Money } from "@/components/money";
-import { StatCard, StatGrid } from "@/components/stat-card";
+import { EmptyState } from "@/components/empty-state";
 import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from "@/lib/dates";
+import { matchesMonthFilter, monthFilterHref, parseMonthFilter, summarizeMonth } from "@/lib/month-summary";
 import { listMonthInstalments } from "@/lib/queries";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
+import { MonthFilterBar, MonthSummaryStrip } from "./month-summary";
 
 export const metadata = { title: "This month" };
 
@@ -21,22 +22,15 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
-  const params = firstParams(await searchParams, ["month"] as const);
+  const params = firstParams(await searchParams, ["month", "currency", "show"] as const);
   const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
   const user = await requirePagePermission("dashboard:view");
   const [rows, methods] = await Promise.all([listMonthInstalments(requested), listActivePaymentMethodNames()]);
   const canRecord = user ? can(user, "payment:record") : false;
-  const totals = { USD: 0, CAD: 0, receivedUSD: 0, receivedCAD: 0, missed: 0 };
-  for (const row of rows) {
-    if (row.currency === "USD") {
-      totals.USD += row.amountDueCents;
-      totals.receivedUSD += row.amountReceivedCents;
-    } else {
-      totals.CAD += row.amountDueCents;
-      totals.receivedCAD += row.amountReceivedCents;
-    }
-    if (row.status === "MISSED") totals.missed += 1;
-  }
+  // Totals always cover the whole month; the filter only narrows the list below them.
+  const summary = summarizeMonth(rows);
+  const filter = parseMonthFilter(params);
+  const shownRows = filter ? rows.filter((row) => matchesMonthFilter(row, filter)) : rows;
 
   return (
     <div>
@@ -71,39 +65,27 @@ export default async function DashboardPage({
           </nav>
         }
       />
-      <StatGrid className="mb-5">
-        <StatCard
-          label="Due · USD"
-          value={<Money cents={totals.USD} currency="USD" />}
-          hint={
-            <>
-              Received <Money cents={totals.receivedUSD} currency="USD" />
-            </>
-          }
-        />
-        <StatCard
-          label="Due · CAD"
-          value={<Money cents={totals.CAD} currency="CAD" />}
-          hint={
-            <>
-              Received <Money cents={totals.receivedCAD} currency="CAD" />
-            </>
-          }
-        />
-        <StatCard
-          label="Missed in this month"
-          value={String(totals.missed)}
-          tone={totals.missed ? "danger" : "default"}
-          hint={`${rows.length} instalments on the list`}
-        />
-      </StatGrid>
+      <MonthSummaryStrip month={requested} summary={summary} filter={filter} rowCount={rows.length} className="mb-5" />
       {!canRecord ? (
         <Alert variant="info" className="mb-5">
           <Info />
           <AlertDescription>You can review this month. Recording payments needs an accounts role.</AlertDescription>
         </Alert>
       ) : null}
-      <QuickUpdateTable rows={rows} canRecord={canRecord} today={todayISO()} methods={methods} />
+      <MonthFilterBar month={requested} filter={filter} shown={shownRows.length} total={rows.length} className="mb-3" />
+      {filter && rows.length > 0 && shownRows.length === 0 ? (
+        <EmptyState
+          title={filter.show === "outstanding" ? "Nothing left to pay" : filter.show === "received" ? "No payments received yet" : "Nothing due in this currency"}
+          description={`No ${filter.currency} instalments match this filter in ${formatMonthLabel(requested)}.`}
+          action={
+            <Link href={monthFilterHref(requested, null)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Show all
+            </Link>
+          }
+        />
+      ) : (
+        <QuickUpdateTable rows={shownRows} canRecord={canRecord} today={todayISO()} methods={methods} />
+      )}
     </div>
   );
 }
