@@ -259,7 +259,7 @@ describe("mustChangePassword", () => {
     expect(blocked.status).toBe(403);
     expect(await blocked.json()).toEqual({ error: "Change your password to continue" });
     const blockedWrite = await createConsultantRoute(
-      jsonRequest("/api/consultants", "POST", { name: "X Y", phone: "+1 416 555 0100", email: "x@example.com", currency: "USD" }),
+      jsonRequest("/api/consultants", "POST", { name: "X Y", currency: "USD" }),
     );
     expect(blockedWrite.status).toBe(403);
 

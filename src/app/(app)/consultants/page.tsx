@@ -55,7 +55,7 @@ export default async function ConsultantsPage({
             <SearchInput
               name="q"
               defaultValue={params.q ?? ""}
-              placeholder="Search name, email, or phone"
+              placeholder="Search name"
               aria-label="Search consultants"
             />
             <NativeSelect
@@ -133,9 +133,6 @@ export default async function ConsultantsPage({
                       className={cn("shrink-0 text-[13px]", consultant.outstandingCents > 0 ? "font-medium" : "text-muted-foreground")}
                     />
                   </div>
-                  <p className="truncate text-xs text-muted-foreground" title={`${consultant.phone} · ${consultant.email}`}>
-                    {consultant.phone} · {consultant.email}
-                  </p>
                   <div className="mt-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
                     <span className="tabular">
                       {consultant.planCount} {consultant.planCount === 1 ? "plan" : "plans"} · <Money cents={consultant.contractedCents} currency={consultant.currency} /> contracted
@@ -175,9 +172,6 @@ export default async function ConsultantsPage({
                           </Link>
                           {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
                         </div>
-                        <p className="max-w-52 truncate text-xs text-muted-foreground sm:max-w-none" title={`${consultant.phone} · ${consultant.email}`}>
-                          {consultant.phone} · {consultant.email}
-                        </p>
                       </div>
                     </div>
                   </TableCell>

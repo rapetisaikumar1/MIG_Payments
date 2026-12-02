@@ -28,8 +28,6 @@ beforeEach(async () => {
 async function openPlan(actor: ReturnType<typeof asActor>) {
   const consultant = await createConsultant(actor, {
     name: "Closure Person",
-    phone: "+1 416 555 0190",
-    email: `close-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`,
     currency: "CAD",
   });
   return createPlan(actor, consultant.id, {

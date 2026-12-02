@@ -25,17 +25,19 @@ import { send, uploadProofFiles } from "@/lib/client-api";
 import { formatDisplayDate } from "@/lib/dates";
 import { deriveInstalmentStatus } from "@/lib/instalment-status";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
-import { PAYMENT_METHODS } from "@/lib/validators";
 
 export function PaymentDialog({
   currency,
   consultantName,
   today,
+  methods,
   instalment,
 }: {
   currency: Currency;
   consultantName: string;
   today: string;
+  /** Active payment method names, in display order. */
+  methods: string[];
   instalment: {
     id: string;
     sequence: number;
@@ -182,11 +184,15 @@ export function PaymentDialog({
                   selectClassName="w-full"
                 >
                   <option value="">Not set</option>
-                  {PAYMENT_METHODS.map((item) => (
+                  {methods.map((item) => (
                     <option key={item} value={item}>
                       {item}
                     </option>
                   ))}
+                  {/* The saved method was turned off or renamed since: keep it selectable so it still shows and re-saves as is. */}
+                  {saved.method && !methods.includes(saved.method) ? (
+                    <option value={saved.method}>{saved.method} (off)</option>
+                  ) : null}
                 </NativeSelect>
               </FormField>
               <FormField label="Reference" htmlFor={`ref-${instalment.id}`}>

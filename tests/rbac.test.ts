@@ -35,15 +35,11 @@ describe("server-side RBAC", () => {
     const viewer = await makeUser("VIEWER");
     const consultant = await createConsultant(asActor(manager), {
       name: "Test Consultant",
-      phone: "+1 416 555 0100",
-      email: "test.consultant@example.com",
       currency: "USD",
     });
     await expect(
       createConsultant(asActor(staff), {
         name: "Blocked",
-        phone: "+1 416 555 0101",
-        email: "blocked@example.com",
         currency: "CAD",
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
@@ -120,8 +116,6 @@ describe("server-side RBAC", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: "Should Fail",
-          phone: "+1 416 555 0199",
-          email: "fail@example.com",
           currency: "CAD",
         }),
       }),
@@ -135,8 +129,6 @@ describe("server-side RBAC", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: "Route Consultant",
-          phone: "+1 416 555 0180",
-          email: "route.consultant@example.com",
           currency: "CAD",
         }),
       }),
@@ -219,14 +211,10 @@ describe("server-side RBAC", () => {
     const manager = await makeUser("ADMIN", "totals@example.com");
     const usd = await createConsultant(asActor(manager), {
       name: "USD Person",
-      phone: "+1 212 555 0100",
-      email: "usd.person@example.com",
       currency: "USD",
     });
     const cad = await createConsultant(asActor(manager), {
       name: "CAD Person",
-      phone: "+1 416 555 0102",
-      email: "cad.person@example.com",
       currency: "CAD",
     });
     const usdPlan = await createPlan(asActor(manager), usd.id, {

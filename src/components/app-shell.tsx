@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   UserCog,
   Users,
+  Wallet,
 } from "lucide-react";
 import { Avatar, AvatarFallback, initialsOf } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -84,6 +85,7 @@ function buildNav(pendingVerification: number): NavGroup[] {
       items: [
         { href: "/users", label: "Users", icon: UserCog, action: "user:view" },
         { href: "/roles", label: "Roles", icon: ShieldCheck, action: "role:view" },
+        { href: "/payment-methods", label: "Payment methods", icon: Wallet, action: "payment_method:manage" },
         { href: "/sync", label: "Google Sync", icon: RefreshCw, action: "sync:run" },
       ],
     },

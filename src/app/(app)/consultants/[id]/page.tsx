@@ -19,6 +19,8 @@ import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS, planStatusLabel, writeOffCents } from "@/lib/closure";
 import { getConsultant } from "@/lib/queries";
+import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
+import type { InstalmentView } from "@/lib/serialize";
 import { can } from "@/lib/permissions";
 import { getSession, requirePagePermission } from "@/lib/session";
 import { cn } from "cn";
@@ -35,7 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ConsultantPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePagePermission("consultant:view");
   const { id } = await params;
-  const consultant = await getConsultant(id);
+  const [consultant, methods] = await Promise.all([getConsultant(id), listActivePaymentMethodNames()]);
   if (!consultant) notFound();
   const canEdit = user ? can(user, "consultant:edit") : false;
   const canPlan = user ? can(user, "plan:create") : false;
@@ -66,21 +68,6 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
             <span>{consultant.name}</span>
             <Badge variant="outline">{consultant.currency}</Badge>
             {consultant.archived ? <Badge variant="neutral">Archived consultant</Badge> : null}
-          </>
-        }
-        meta={
-          <>
-            <span>
-              <span className="sr-only">Phone: </span>
-              <span>{consultant.phone}</span>
-            </span>
-            <span aria-hidden className="-mx-1.5 text-subtle-foreground">
-              ·
-            </span>
-            <span className="min-w-0 break-all">
-              <span className="sr-only">Email: </span>
-              {consultant.email}
-            </span>
           </>
         }
         actions={
@@ -279,6 +266,12 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             className={cn(instalment.amountReceivedCents ? "text-foreground" : null)}
                           />
                           {instalment.dateReceived ? <span className="tabular"> · {formatDisplayDate(instalment.dateReceived)}</span> : null}
+                          {hasLeftToPay(instalment) ? (
+                            <span className={cn(isLeftToPayLate(instalment) ? "font-medium text-danger" : "text-foreground")}>
+                              {" · "}
+                              <Money cents={instalment.outstandingCents} currency={plan.currency} /> left
+                            </span>
+                          ) : null}
                           {instalment.method ? ` · ${instalment.method}` : null}
                           {instalment.reference ? ` · ${instalment.reference}` : null}
                         </p>
@@ -288,7 +281,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                           <div className="ml-auto flex items-center gap-2">
                             {instalment.proofs.length ? <ProofGallery proofs={instalment.proofs} /> : null}
                             {canRecord && !(plan.status === "CANCELLED" || plan.status === "CLOSED_EARLY" || instalment.status === "WAIVED") ? (
-                              <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} instalment={instalment} />
+                              <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} instalment={instalment} />
                             ) : null}
                           </div>
                         </div>
@@ -305,6 +298,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                         <TableHead>Due</TableHead>
                         <TableHead className="text-right">Amount</TableHead>
                         <TableHead className="text-right">Received</TableHead>
+                        <TableHead className="text-right tabular">Left to pay</TableHead>
                         <TableHead>Date received</TableHead>
                         <TableHead>Method</TableHead>
                         <TableHead>Status</TableHead>
@@ -331,6 +325,17 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               currency={plan.currency}
                               className={cn(!instalment.amountReceivedCents && "text-muted-foreground")}
                             />
+                          </TableCell>
+                          <TableCell className="text-right tabular">
+                            {hasLeftToPay(instalment) ? (
+                              <Money
+                                cents={instalment.outstandingCents}
+                                currency={plan.currency}
+                                className={cn(isLeftToPayLate(instalment) && "font-medium text-danger")}
+                              />
+                            ) : (
+                              <span className="text-subtle-foreground">—</span>
+                            )}
                           </TableCell>
                           <TableCell className="tabular">
                             {instalment.dateReceived ? (
@@ -368,6 +373,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                                   currency={plan.currency}
                                   consultantName={consultant.name}
                                   today={today}
+                                  methods={methods}
                                   instalment={instalment}
                                 />
                               )}
@@ -436,4 +442,16 @@ function VerificationCell({
       ) : null}
     </span>
   );
+}
+
+type LeftToPayInput = Pick<InstalmentView, "status" | "outstandingCents" | "amountReceivedCents">;
+
+/** "Left to pay" shows only while something is still owed on a live (not paid/waived) instalment. */
+function hasLeftToPay(instalment: LeftToPayInput) {
+  return instalment.status !== "PAID" && instalment.status !== "WAIVED" && instalment.outstandingCents > 0;
+}
+
+/** Partially paid or overdue balances are flagged in red; untouched pending ones stay neutral. */
+function isLeftToPayLate(instalment: LeftToPayInput) {
+  return instalment.amountReceivedCents > 0 || instalment.status === "MISSED";
 }

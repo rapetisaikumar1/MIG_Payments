@@ -20,14 +20,11 @@ import { send, uploadProofFiles } from "@/lib/client-api";
 import { formatDisplayDate, formatTimestamp } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
 import { centsToInput } from "@/lib/money";
-import { PAYMENT_METHODS } from "@/lib/validators";
 
 type Row = {
   instalmentId: string;
   consultantId: string;
   consultantName: string;
-  phone: string;
-  email: string;
   currency: Currency;
   planLabel: string;
   planStatus: PlanStatus;
@@ -35,6 +32,7 @@ type Row = {
   dueDate: string;
   amountDueCents: number;
   amountReceivedCents: number;
+  outstandingCents: number;
   dateReceived: string | null;
   method: string | null;
   reference: string | null;
@@ -46,7 +44,18 @@ type Row = {
   proofs: ExistingProof[];
 };
 
-export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canRecord: boolean; today: string }) {
+export function QuickUpdateTable({
+  rows,
+  canRecord,
+  today,
+  methods,
+}: {
+  rows: Row[];
+  canRecord: boolean;
+  today: string;
+  /** Active payment method names, in display order. */
+  methods: string[];
+}) {
   if (!rows.length) {
     return (
       <EmptyState
@@ -69,6 +78,7 @@ export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canR
             <TableRow>
               <TableHead>Consultant</TableHead>
               <TableHead className="text-right">Amount due</TableHead>
+              <TableHead className="text-right">Left to pay</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Received</TableHead>
               <TableHead>Method / Reference</TableHead>
@@ -77,14 +87,14 @@ export function QuickUpdateTable({ rows, canRecord, today }: { rows: Row[]; canR
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} />
+              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} />
             ))}
           </TableBody>
         </Table>
       </div>
       <ul className="divide-y divide-border @min-[58rem]:hidden">
         {rows.map((row) => (
-          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} stacked />
+          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} stacked />
         ))}
       </ul>
       </div>
@@ -101,6 +111,15 @@ function rowKey(row: Row) {
   return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.method, row.reference].join("|");
 }
 
+/**
+ * What is still owed on the instalment, from the saved row (not the unsaved Received input).
+ * Nothing for paid/waived rows; red once money is overdue or partly received.
+ */
+function leftToPay(row: Row): { cents: number; urgent: boolean } | null {
+  if (row.status === "PAID" || row.status === "WAIVED" || row.outstandingCents <= 0) return null;
+  return { cents: row.outstandingCents, urgent: row.amountReceivedCents > 0 || row.status === "MISSED" };
+}
+
 const verificationVariant = { PENDING: "violet", CONFIRMED: "success", REJECTED: "danger" } as const;
 
 /** One-line verification state for dense rows; who/when/why moves to the tooltip (reason also shown inline when rejected). */
@@ -115,7 +134,19 @@ function VerificationTag({ row }: { row: Row }) {
   );
 }
 
-function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRecord: boolean; today: string; stacked?: boolean }) {
+function QuickRow({
+  row,
+  canRecord,
+  today,
+  methods,
+  stacked = false,
+}: {
+  row: Row;
+  canRecord: boolean;
+  today: string;
+  methods: string[];
+  stacked?: boolean;
+}) {
   const router = useRouter();
   const [amount, setAmount] = useState(row.amountReceivedCents ? centsToInput(row.amountReceivedCents) : "");
   const [dateReceived, setDateReceived] = useState(row.dateReceived ?? "");
@@ -127,6 +158,7 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
   const closed = row.planStatus === "CANCELLED" || row.planStatus === "CLOSED_EARLY";
   const closedLabel = row.planStatus === "CANCELLED" ? "Cancelled plan" : row.planStatus === "CLOSED_EARLY" ? "Closed early" : null;
   const locked = !canRecord || closed;
+  const left = leftToPay(row);
 
   async function save(markPaid: boolean) {
     setPending(true);
@@ -164,7 +196,6 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
     <Link
       href={`/consultants/${row.consultantId}`}
       className="font-medium text-foreground hover:underline"
-      title={`${row.phone} · ${row.email}`}
     >
       {row.consultantName}
     </Link>
@@ -221,6 +252,11 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
           </div>
           <div className="shrink-0 text-right text-[13px]">
             <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />
+            {left ? (
+              <p className={`text-xs tabular ${left.urgent ? "font-medium text-danger" : "text-foreground"}`}>
+                <Money cents={left.cents} currency={row.currency} /> left
+              </p>
+            ) : null}
             <p className="text-xs text-muted-foreground tabular">Due {formatDisplayDate(row.dueDate)}</p>
           </div>
         </div>
@@ -243,7 +279,7 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-4">
               <Input inputMode="decimal" aria-label="Amount received" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount received" className="tabular" />
               <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} className="tabular" />
-              <MethodSelect value={method} onChange={setMethod} className="w-full" />
+              <MethodSelect value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
               <Input aria-label="Reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
             </div>
             <div className="flex flex-wrap items-start gap-2">
@@ -267,6 +303,13 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
       <TableCell className="w-px text-right">
         <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />
         <p className="text-xs text-muted-foreground tabular">{formatDisplayDate(row.dueDate)}</p>
+      </TableCell>
+      <TableCell className="w-px text-right tabular">
+        {left ? (
+          <Money cents={left.cents} currency={row.currency} className={left.urgent ? "font-medium text-danger" : "text-foreground"} />
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
       </TableCell>
       <TableCell className="w-px">
         <div className="flex flex-col items-start gap-1">
@@ -299,7 +342,7 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
           </>
         ) : (
           <div className="grid w-32 gap-1.5">
-            <MethodSelect size="sm" value={method} onChange={setMethod} className="w-full" />
+            <MethodSelect size="sm" value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
             <Input className="h-7 text-[13px]" aria-label={`Reference for ${row.consultantName}`} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
           </div>
         )}
@@ -326,11 +369,16 @@ function QuickRow({ row, canRecord, today, stacked = false }: { row: Row; canRec
 function MethodSelect({
   value,
   onChange,
+  methods,
+  saved,
   size = "default",
   className,
 }: {
   value: string;
   onChange: (value: string) => void;
+  methods: string[];
+  /** The instalment's stored method, kept as an option when it is no longer active. */
+  saved: string | null;
   size?: "sm" | "default";
   className?: string;
 }) {
@@ -344,11 +392,13 @@ function MethodSelect({
       selectClassName="w-full"
     >
       <option value="">Method</option>
-      {PAYMENT_METHODS.map((item) => (
+      {methods.map((item) => (
         <option key={item} value={item}>
           {item}
         </option>
       ))}
+      {/* The saved method was turned off or renamed since: keep it selectable so it still shows and re-saves as is. */}
+      {saved && !methods.includes(saved) ? <option value={saved}>{saved} (off)</option> : null}
     </NativeSelect>
   );
 }

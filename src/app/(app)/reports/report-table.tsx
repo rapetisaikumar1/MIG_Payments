@@ -82,7 +82,6 @@ export function ReportTable({ view, basis, rows }: { view: View; basis: Basis; r
                   <Link
                     href={`/consultants/${row.consultantId}`}
                     className="font-medium text-foreground hover:underline"
-                    title={row.email}
                   >
                     {row.consultantName}
                   </Link>
@@ -142,7 +141,6 @@ export function ReportTable({ view, basis, rows }: { view: View; basis: Basis; r
                   <Link
                     href={`/consultants/${row.consultantId}`}
                     className="font-medium text-foreground hover:underline"
-                    title={row.email}
                   >
                     {row.consultantName}
                   </Link>

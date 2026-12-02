@@ -77,8 +77,6 @@ describe("effective permissions in the session user", () => {
     const { user: creator } = await userWithPermissions("Creator", ["consultant:create"]);
     const consultant = await createConsultant(asActor(creator), {
       name: "Custom Person",
-      phone: "+1 416 555 0170",
-      email: "custom.person@example.com",
       currency: "USD",
     });
     await expect(
@@ -100,8 +98,6 @@ describe("effective permissions in the session user", () => {
     const { user: verifier } = await userWithPermissions("Verifier", ["payment:record", "payment:verify"]);
     const consultant = await createConsultant(admin, {
       name: "Self Person",
-      phone: "+1 416 555 0171",
-      email: "self.person@example.com",
       currency: "CAD",
     });
     const plan = await createPlan(admin, consultant.id, {

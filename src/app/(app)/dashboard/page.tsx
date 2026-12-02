@@ -9,6 +9,7 @@ import { Money } from "@/components/money";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from "@/lib/dates";
 import { listMonthInstalments } from "@/lib/queries";
+import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
@@ -23,7 +24,7 @@ export default async function DashboardPage({
   const params = firstParams(await searchParams, ["month"] as const);
   const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
   const user = await requirePagePermission("dashboard:view");
-  const rows = await listMonthInstalments(requested);
+  const [rows, methods] = await Promise.all([listMonthInstalments(requested), listActivePaymentMethodNames()]);
   const canRecord = user ? can(user, "payment:record") : false;
   const totals = { USD: 0, CAD: 0, receivedUSD: 0, receivedCAD: 0, missed: 0 };
   for (const row of rows) {
@@ -102,7 +103,7 @@ export default async function DashboardPage({
           <AlertDescription>You can review this month. Recording payments needs an accounts role.</AlertDescription>
         </Alert>
       ) : null}
-      <QuickUpdateTable rows={rows} canRecord={canRecord} today={todayISO()} />
+      <QuickUpdateTable rows={rows} canRecord={canRecord} today={todayISO()} methods={methods} />
     </div>
   );
 }

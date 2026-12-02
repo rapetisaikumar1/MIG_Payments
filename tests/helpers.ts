@@ -10,7 +10,8 @@ export type TestUser = SessionUser & { sessionVersion: number; active: boolean }
 
 /**
  * Empties every data table and puts the roles back to the migration's state: custom roles
- * deleted, system roles restored to their default name/description/permissions.
+ * deleted, system roles restored to their default name/description/permissions. Payment
+ * methods are restored to the migration's seven defaults.
  * TRUNCATE skips row triggers, so the last-Super-Admin guard does not get in the way.
  */
 export async function resetDb() {
@@ -25,7 +26,23 @@ export async function resetDb() {
       data: { name: role.name, description: role.description, permissions: [...role.permissions] },
     });
   }
+  // Payment methods back to the list the payment_methods migration inserts.
+  await prisma.paymentMethod.deleteMany({});
+  await prisma.paymentMethod.createMany({
+    data: DEFAULT_PAYMENT_METHODS.map((method, index) => ({ ...method, active: true, sortOrder: (index + 1) * 10 })),
+  });
 }
+
+/** The payment methods the payment_methods migration inserts, in order. */
+export const DEFAULT_PAYMENT_METHODS = [
+  { id: "pm_eft", name: "EFT" },
+  { id: "pm_wire", name: "Wire" },
+  { id: "pm_cheque", name: "Cheque" },
+  { id: "pm_bank_transfer", name: "Bank transfer" },
+  { id: "pm_interac", name: "Interac" },
+  { id: "pm_cash", name: "Cash" },
+  { id: "pm_other", name: "Other" },
+] as const;
 
 export async function systemRole(key: SystemRoleKey) {
   return prisma.role.findUniqueOrThrow({ where: { key } });

@@ -31,8 +31,6 @@ beforeEach(async () => {
 async function planFor(actor: ReturnType<typeof asActor>) {
   const consultant = await createConsultant(actor, {
     name: "Verify Person",
-    phone: "+1 416 555 0108",
-    email: `${actor.id}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`,
     currency: "USD",
   });
   return createPlan(actor, consultant.id, {

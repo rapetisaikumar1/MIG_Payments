@@ -141,13 +141,7 @@ export default async function OverviewPage() {
                       <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
                         {row.planLabel} · #{row.sequence}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        <span className="tabular">Due {formatDisplayDate(row.dueDate)}</span>{" "}
-                        <span className="text-subtle-foreground">·</span>{" "}
-                        <a className="tabular hover:text-foreground hover:underline" href={`tel:${row.phone}`}>
-                          {row.phone}
-                        </a>
-                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground tabular">Due {formatDisplayDate(row.dueDate)}</p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
                       <Money cents={row.outstandingCents} currency={row.currency} className="text-[13px] font-medium" />
@@ -164,7 +158,6 @@ export default async function OverviewPage() {
                     <TableHead>Due</TableHead>
                     <TableHead className="text-right">Outstanding</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Contact</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -186,17 +179,6 @@ export default async function OverviewPage() {
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={row.status} />
-                      </TableCell>
-                      <TableCell className="max-w-80 text-muted-foreground">
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <a className="shrink-0 tabular hover:text-foreground hover:underline" href={`tel:${row.phone}`}>
-                            {row.phone}
-                          </a>
-                          <span className="text-subtle-foreground">·</span>
-                          <a className="truncate hover:text-foreground hover:underline" href={`mailto:${row.email}`} title={row.email}>
-                            {row.email}
-                          </a>
-                        </span>
                       </TableCell>
                     </TableRow>
                   ))}

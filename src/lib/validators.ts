@@ -7,14 +7,8 @@ z.config({ jitless: true });
 export const currencySchema = z.enum(["USD", "CAD"]);
 
 export const consultantSchema = z.object({
+  // Phone and email are no longer collected; z.object strips them if an old client still sends them.
   name: z.string().trim().min(2, "Enter the consultant's name").max(120),
-  phone: z
-    .string()
-    .trim()
-    .min(7, "Enter a phone number")
-    .max(30)
-    .regex(/^[0-9+().\-\s]+$/, "Use digits and phone symbols only"),
-  email: z.string().trim().email("Enter a valid email address").max(160),
   currency: currencySchema,
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
 });
@@ -129,12 +123,25 @@ export const roleUpdateSchema = z
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
 
-export const PAYMENT_METHODS = [
-  "EFT",
-  "Wire",
-  "Cheque",
-  "Bank transfer",
-  "Interac",
-  "Cash",
-  "Other",
-] as const;
+// Payment methods (the choices in the payment Method dropdown). 40 characters matches
+// what "Instalment"."method" has always accepted (paymentSchema.method).
+const paymentMethodNameSchema = z
+  .string({ error: "Enter a name for the payment method" })
+  .trim()
+  .min(1, "Enter a name for the payment method")
+  .max(40, "Payment method names can be at most 40 characters");
+
+export const paymentMethodCreateSchema = z.strictObject({
+  name: paymentMethodNameSchema,
+});
+
+export const paymentMethodUpdateSchema = z
+  .strictObject({
+    name: paymentMethodNameSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
+
+export const paymentMethodMoveSchema = z.strictObject({
+  direction: z.enum(["up", "down"], { error: "Choose up or down" }),
+});

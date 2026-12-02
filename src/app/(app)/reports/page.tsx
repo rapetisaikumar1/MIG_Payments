@@ -100,7 +100,7 @@ export default async function ReportsPage({
               id="report-q"
               name="q"
               defaultValue={filters.q ?? ""}
-              placeholder="Search name, phone, email"
+              placeholder="Search name"
               aria-label="Consultant"
               wrapperClassName="sm:w-auto sm:min-w-52 sm:max-w-72 sm:flex-1"
             />

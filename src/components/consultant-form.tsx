@@ -21,16 +21,12 @@ export function ConsultantForm({
   consultant?: {
     id: string;
     name: string;
-    phone: string;
-    email: string;
     currency: Currency;
     notes: string | null;
   };
 }) {
   const router = useRouter();
   const [name, setName] = useState(consultant?.name ?? "");
-  const [phone, setPhone] = useState(consultant?.phone ?? "");
-  const [email, setEmail] = useState(consultant?.email ?? "");
   const [currency, setCurrency] = useState<Currency>(consultant?.currency ?? "CAD");
   const [notes, setNotes] = useState(consultant?.notes ?? "");
   const [pending, setPending] = useState(false);
@@ -39,7 +35,7 @@ export function ConsultantForm({
     event.preventDefault();
     setPending(true);
     try {
-      const body = { name, phone, email, currency, notes };
+      const body = { name, currency, notes };
       if (mode === "create") {
         const created = await send<{ id: string }>("/api/consultants", "POST", body);
         toast.success("Consultant profile created");
@@ -60,26 +56,12 @@ export function ConsultantForm({
     <form onSubmit={onSubmit} className="grid max-w-2xl gap-6">
       <section className="grid gap-4">
         <div>
-          <h2 className="text-sm leading-6 font-semibold text-foreground">Contact details</h2>
-          <p className="text-[13px] leading-5 text-muted-foreground">Who we contact about payments.</p>
+          <h2 className="text-sm leading-6 font-semibold text-foreground">Profile</h2>
+          <p className="text-[13px] leading-5 text-muted-foreground">Name, payment currency and anything the team should know.</p>
         </div>
         <FormField label="Name" htmlFor="name">
           <Input id="name" value={name} onChange={(event) => setName(event.target.value)} required />
         </FormField>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Phone" htmlFor="phone">
-            <Input id="phone" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required />
-          </FormField>
-          <FormField label="Email" htmlFor="email">
-            <Input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          </FormField>
-        </div>
-      </section>
-      <section className="grid gap-4 border-t border-border pt-6">
-        <div>
-          <h2 className="text-sm leading-6 font-semibold text-foreground">Repayment</h2>
-          <p className="text-[13px] leading-5 text-muted-foreground">Currency and anything the team should know.</p>
-        </div>
         <FormField
           label="Payment currency"
           htmlFor="currency"

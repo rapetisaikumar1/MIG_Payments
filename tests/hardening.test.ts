@@ -79,8 +79,6 @@ describe("plan schedule renumbering", () => {
     const admin = asActor(await makeUser("SUPER_ADMIN"));
     const consultant = await createConsultant(admin, {
       name: "Reorder Person",
-      phone: "+1 416 555 0101",
-      email: "reorder@example.com",
       currency: "USD",
     });
     const plan = await createPlan(admin, consultant.id, {
@@ -136,7 +134,7 @@ describe("database guarantees", () => {
   it("rolls back the change when its audit row cannot be written", async () => {
     const ghost = { ...asActor(await makeUser("SUPER_ADMIN", "real@example.com")), id: "no-such-user", email: "ghost@example.com" };
     await expect(
-      createConsultant(ghost, { name: "Never Saved", phone: "+1 416 555 0102", email: "never@example.com", currency: "CAD" }),
+      createConsultant(ghost, { name: "Never Saved", currency: "CAD" }),
     ).rejects.toThrow();
     expect(await prisma.consultant.count()).toBe(0);
   });
@@ -146,8 +144,6 @@ describe("database guarantees", () => {
       const admin = asActor(await makeUser("SUPER_ADMIN"));
       const consultant = await createConsultant(admin, {
         name: "Check Person",
-        phone: "+1 416 555 0103",
-        email: "check@example.com",
         currency: "USD",
       });
       return { plan: await createPlan(admin, consultant.id, { label: "Check plan", instalments: [{ dueDate: "2026-02-01", amountCents: 1_000 }] }) };

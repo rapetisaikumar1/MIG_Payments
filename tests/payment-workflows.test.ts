@@ -16,8 +16,6 @@ beforeEach(async () => {
 async function planFor(actor: ReturnType<typeof asActor>, label: string, rows: { dueDate: string; amountCents: number }[]) {
   const consultant = await createConsultant(actor, {
     name: `Workflow ${label}`,
-    phone: "+1 416 555 0123",
-    email: `wf-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`,
     currency: "USD",
   });
   return createPlan(actor, consultant.id, { label, instalments: rows });

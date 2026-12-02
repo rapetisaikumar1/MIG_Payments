@@ -144,8 +144,6 @@ export function toConsultantView(consultant: Consultant) {
   return {
     id: consultant.id,
     name: consultant.name,
-    phone: consultant.phone,
-    email: consultant.email,
     currency: consultant.currency,
     notes: consultant.notes,
     archived: consultant.archived,

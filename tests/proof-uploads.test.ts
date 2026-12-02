@@ -35,8 +35,6 @@ async function setup() {
   const manager = await makeUser("ADMIN", "upload-manager@example.com");
   const consultant = await createConsultant(manager, {
     name: "Upload Person",
-    phone: "+1 416 555 0199",
-    email: "upload-person@example.com",
     currency: "USD",
   });
   const plan = await createPlan(manager, consultant.id, {

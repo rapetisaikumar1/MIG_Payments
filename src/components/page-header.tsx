@@ -5,7 +5,7 @@ import { cn } from "cn";
  * - `eyebrow`: use ONLY for a <Breadcrumbs> trail on nested pages. Don't pass category labels
  *   ("Administration", "Profiles"); it renders as a small muted line above the title.
  * - `title`: 20px/600. May include a trailing Badge (e.g. currency) — it is vertically centred.
- * - `meta`: optional inline facts under the title (phone, email, "Last changed 2h ago"), 13px muted.
+ * - `meta`: optional inline facts under the title (e.g. "Last changed 2h ago"), 13px muted.
  * - `description`: optional single sentence, only when it adds information.
  * - `actions`: right-aligned on desktop, wrap under the title on phones. One primary Button max.
  */

@@ -102,7 +102,7 @@ export default async function SyncPage() {
 }
 
 const WRITTEN = [
-  ["Consultants", "name, phone, email, currency"],
+  ["Consultants", "name and currency (phone and email only for older profiles)"],
   ["Payment Plans", "totals and status"],
   ["Instalments", "due dates, amounts, and derived status"],
   ["Payments", "receipts already recorded"],

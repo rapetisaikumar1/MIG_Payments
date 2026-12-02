@@ -9,6 +9,7 @@ import { dollarsToCents, formatMoney } from "@/lib/money";
 import { afterWrite } from "@/lib/google/sync";
 import { toInstalmentView } from "@/lib/serialize";
 import { refreshPlanStatus } from "@/lib/services/plans";
+import { resolvePaymentMethod } from "@/lib/services/payment-methods";
 
 function paymentSnapshot(row: {
   amountReceivedCents: number;
@@ -77,7 +78,10 @@ export async function recordPayment(actor: SessionUser, instalmentId: string, in
     dateReceived = dateReceived && data.markPaid ? dateReceived : dateReceived;
   }
 
-  const method = data.method === undefined ? instalment.method : data.method?.trim() || null;
+  // Blank, the method already stored on this payment (even if since turned off or renamed),
+  // or an active method from the managed list (stored with its canonical spelling).
+  const method =
+    data.method === undefined ? instalment.method : await resolvePaymentMethod(data.method, instalment.method);
   const reference = data.reference === undefined ? instalment.reference : data.reference?.trim() || null;
   const notes = data.notes === undefined ? instalment.notes : data.notes?.trim() || null;
 

@@ -17,6 +17,7 @@ export type Action =
   | "payment:record"
   | "payment:verify"
   | "payment:verify_own"
+  | "payment_method:manage"
   | "report:view"
   | "report:export"
   | "audit:view"
@@ -26,7 +27,11 @@ export type Action =
   | "role:manage"
   | "sync:run";
 
-/** Every permission, in catalog order. This order is also the canonical storage order. */
+/**
+ * Every permission, in catalog order. This order is also the canonical storage order.
+ * Inserting a new id anywhere is safe: stored lists are filtered and re-sorted into this
+ * order when read (effectivePermissions) and when saved (normalizePermissions).
+ */
 export const ALL_ACTIONS: readonly Action[] = [
   "dashboard:view",
   "consultant:view",
@@ -41,6 +46,7 @@ export const ALL_ACTIONS: readonly Action[] = [
   "payment:record",
   "payment:verify",
   "payment:verify_own",
+  "payment_method:manage",
   "report:view",
   "report:export",
   "audit:view",
@@ -111,6 +117,18 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         action: "payment:verify_own",
         label: "Confirm own payments",
         description: "Confirm payments they recorded themselves.",
+      },
+    ],
+  },
+  {
+    key: "payment_methods",
+    label: "Payment methods",
+    description: "The choices in the payment Method dropdown.",
+    actions: [
+      {
+        action: "payment_method:manage",
+        label: "Manage payment methods",
+        description: "Add, rename, reorder, turn off and delete payment methods.",
       },
     ],
   },
@@ -300,6 +318,7 @@ const PAGE_ACCESS: readonly { path: string; action: Action }[] = [
   { path: "/users", action: "user:view" },
   { path: "/roles", action: "role:view" },
   { path: "/sync", action: "sync:run" },
+  { path: "/payment-methods", action: "payment_method:manage" },
 ];
 export const ACCOUNT_PATH = "/account/password";
 

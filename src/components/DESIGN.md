@@ -105,7 +105,7 @@ Don't override heights with `h-9/h-10` on buttons or inputs. Mix sizes in one ro
 - **`PageHeader({ eyebrow?, title, meta?, description?, actions?, className? })`** — `@/components/page-header`
   - `eyebrow`: **only** a `<Breadcrumbs>` trail on nested pages. Don't pass category words ("Administration", "Profiles", "Ledger", "Review", "Mirror", "History", "Quick update") or dates.
   - `title`: short noun ("Consultants", "Amelia Chen"). A trailing `Badge` is fine (currency, "System").
-  - `meta` (new): inline facts under the title — phone/email, "1 user holds this role · Last changed 2h ago". 13px muted, wraps.
+  - `meta` (new): inline facts under the title — e.g. "1 user holds this role · Last changed 2h ago". 13px muted, wraps.
   - `description`: one short sentence, **only when it tells the user something they can't see** (most pages: omit).
   - `actions`: ≤ 3 buttons; one `default` (primary), others `outline`/`ghost`. Primary is right-most.
 - **`SectionHeader({ title, description?, actions?, className? })`** — same file. Section title 14px/600; actions are
@@ -262,7 +262,7 @@ Phones: 48px white top bar with menu button + wordmark.
 
 // Toolbar
 <form method="get" action="/consultants" className={toolbarClasses}>
-  <SearchInput name="q" placeholder="Search name, email, or phone" />
+  <SearchInput name="q" placeholder="Search name" />
   <NativeSelect name="currency" className="sm:w-40">…</NativeSelect>
   <label className="flex items-center gap-2 text-[13px]"><Checkbox name="archived" /> Include archived</label>
   <Button type="submit" variant="outline">Filter</Button>

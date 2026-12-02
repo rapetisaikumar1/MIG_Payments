@@ -77,16 +77,16 @@ async function main() {
     });
   }
 
-  const demoEmails = [
-    "helena.okonkwo@example.com",
-    "marcus.leblanc@example.com",
-    "sofia.alvarez@example.com",
-    "jonah.patel@example.com",
-    "amelia.chen@example.com",
-    "noah.ibrahim@example.com",
-    "claire.beaulieu@example.com",
+  const demoNames = [
+    "Helena Okonkwo",
+    "Marcus Leblanc",
+    "Sofia Alvarez",
+    "Jonah Patel",
+    "Amelia Chen",
+    "Noah Ibrahim",
+    "Claire Beaulieu",
   ];
-  await prisma.consultant.deleteMany({ where: { email: { in: demoEmails } } });
+  await prisma.consultant.deleteMany({ where: { name: { in: demoNames } } });
 
   const staff = await prisma.user.findUniqueOrThrow({ where: { email: "staff@mig.example" } });
   const manager = await prisma.user.findUniqueOrThrow({ where: { email: "manager@mig.example" } });
@@ -100,8 +100,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Helena Okonkwo",
-      phone: "+1 416 555 0148",
-      email: "helena.okonkwo@example.com",
       currency: "USD",
       notes: "Business analyst. Placed at Northwind Logistics.",
     },
@@ -120,8 +118,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Marcus Leblanc",
-      phone: "+1 514 555 0194",
-      email: "marcus.leblanc@example.com",
       currency: "CAD",
       notes: "Project manager at Harbour & Co. August payment was short.",
     },
@@ -153,8 +149,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Sofia Alvarez",
-      phone: "+1 647 555 0172",
-      email: "sofia.alvarez@example.com",
       currency: "USD",
       notes: "Product designer at Lumen Health. October arrived in the following month.",
     },
@@ -180,8 +174,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Jonah Patel",
-      phone: "+1 604 555 0119",
-      email: "jonah.patel@example.com",
       currency: "CAD",
       notes: "Data engineer at Birch Analytics. Schedule includes a few cents on the last instalment.",
     },
@@ -204,8 +196,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Amelia Chen",
-      phone: "+1 403 555 0160",
-      email: "amelia.chen@example.com",
       currency: "USD",
       notes: "Placement fee paid in full.",
     },
@@ -225,8 +215,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Noah Ibrahim",
-      phone: "+1 780 555 0133",
-      email: "noah.ibrahim@example.com",
       currency: "CAD",
       notes: "Starts next month. No receipts yet.",
     },
@@ -243,8 +231,6 @@ async function main() {
     verifierId: manager.id,
     consultant: {
       name: "Claire Beaulieu",
-      phone: "+1 438 555 0188",
-      email: "claire.beaulieu@example.com",
       currency: "USD",
       notes: "Coordinator at Copperline Retail. The contract ended before any instalments were collected.",
     },
@@ -256,7 +242,7 @@ async function main() {
   });
 
   const clairePlan = await prisma.paymentPlan.findFirst({
-    where: { consultant: { email: "claire.beaulieu@example.com" } },
+    where: { consultant: { name: "Claire Beaulieu" } },
     include: { instalments: true },
   });
   if (clairePlan) {
@@ -278,7 +264,7 @@ async function main() {
   }
 
   const proofInstalment = await prisma.instalment.findFirst({
-    where: { sequence: 1, plan: { consultant: { email: "sofia.alvarez@example.com" } } },
+    where: { sequence: 1, plan: { consultant: { name: "Sofia Alvarez" } } },
   });
   if (proofInstalment) {
     const bytes = solidPng();
@@ -305,7 +291,7 @@ async function createPlan(input: {
   createdById: string;
   recorderId: string;
   verifierId: string;
-  consultant: { name: string; phone: string; email: string; currency: Currency; notes: string };
+  consultant: { name: string; currency: Currency; notes: string };
   label: string;
   totalCents: number;
   months: number;

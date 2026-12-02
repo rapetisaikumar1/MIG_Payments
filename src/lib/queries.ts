@@ -20,8 +20,9 @@ export type ReportRow = {
   instalmentId: string;
   consultantId: string;
   consultantName: string;
-  phone: string;
-  email: string;
+  // Legacy contact details: no longer collected, only exported (CSV) for consultants that still have them.
+  phone: string | null;
+  email: string | null;
   currency: Currency;
   planId: string;
   planLabel: string;
@@ -155,8 +156,6 @@ export async function listConsultants(filters: { q?: string; currency?: Currency
       OR: q
         ? [
             { name: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-            { phone: { contains: q, mode: "insensitive" } },
           ]
         : undefined,
     },
@@ -283,8 +282,6 @@ export async function runReport(filters: ReportFilters) {
         OR: q
           ? [
               { name: { contains: q, mode: "insensitive" } },
-              { email: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q, mode: "insensitive" } },
             ]
           : undefined,
       },
@@ -392,8 +389,8 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
     lines.push(
       [
         row.consultantName,
-        row.phone,
-        row.email,
+        row.phone ?? "",
+        row.email ?? "",
         row.currency,
         row.planLabel,
         String(row.sequence),
@@ -493,8 +490,6 @@ export async function listVerificationQueue(filters: { status?: string; currency
             OR: q
               ? [
                   { name: { contains: q, mode: "insensitive" } },
-                  { email: { contains: q, mode: "insensitive" } },
-                  { phone: { contains: q, mode: "insensitive" } },
                 ]
               : undefined,
           },

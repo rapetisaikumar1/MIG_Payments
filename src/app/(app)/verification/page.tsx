@@ -134,7 +134,7 @@ export default async function VerificationPage({
                         <Link
                           href={`/consultants/${row.consultantId}`}
                           className="truncate font-medium text-foreground hover:underline"
-                          title={`${row.phone} · ${row.email}`}
+                          title={row.consultantName}
                         >
                           {row.consultantName}
                         </Link>
