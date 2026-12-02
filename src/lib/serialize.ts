@@ -9,6 +9,7 @@ export type ProofView = {
   contentType: string;
   sizeBytes: number;
   driveUrl: string | null;
+  uploadedById: string;
 };
 
 export type InstalmentView = {
@@ -36,7 +37,7 @@ export type InstalmentView = {
 };
 
 type InstalmentRelations = Instalment & {
-  proofs?: Pick<PaymentProof, "id" | "originalName" | "contentType" | "sizeBytes" | "driveUrl">[];
+  proofs?: Pick<PaymentProof, "id" | "originalName" | "contentType" | "sizeBytes" | "driveUrl" | "uploadedById">[];
   recordedBy?: { id: string; name: string } | null;
   verifiedBy?: { id: string; name: string } | null;
 };
@@ -77,6 +78,7 @@ export function toInstalmentView(row: InstalmentRelations, today = todayISO()): 
       contentType: proof.contentType,
       sizeBytes: proof.sizeBytes,
       driveUrl: proof.driveUrl,
+      uploadedById: proof.uploadedById,
     })),
   };
 }

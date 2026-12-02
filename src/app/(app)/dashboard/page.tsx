@@ -84,7 +84,14 @@ export default async function DashboardPage({
           }
         />
       ) : (
-        <QuickUpdateTable rows={shownRows} canRecord={canRecord} today={todayISO()} methods={methods} />
+        <QuickUpdateTable
+          rows={shownRows}
+          canRecord={canRecord}
+          today={todayISO()}
+          methods={methods}
+          currentUserId={user?.id ?? ""}
+          canRemoveAny={user ? can(user, "payment:verify") : false}
+        />
       )}
     </div>
   );

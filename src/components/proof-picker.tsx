@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { checkProofFile, PROOF_ACCEPT, PROOF_MAX_FILES, proofLimitMessage } from "@/lib/proof-files";
 
 export type ExistingProof = {
   id: string;
@@ -14,11 +15,9 @@ export type ExistingProof = {
   contentType: string;
   sizeBytes: number;
   driveUrl: string | null;
+  /** Who uploaded the file (decides who may remove it). */
+  uploadedById?: string;
 };
-
-const ALLOWED = new Set(["image/png", "image/jpeg", "image/webp", "application/pdf"]);
-const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 8;
 
 export function ProofPicker({
   existing,
@@ -48,25 +47,17 @@ export function ProofPicker({
   function take(list: File[]) {
     const accepted: File[] = [];
     for (const file of list) {
-      const named = /\.(png|jpe?g|webp|pdf)$/i.test(file.name);
-      if (file.type && !ALLOWED.has(file.type) && !named) {
-        toast.error(`${file.name || "That file"} must be a PNG, JPG, WEBP, or PDF`);
-        continue;
-      }
-      if (!file.type && !named) {
-        toast.error("Use a PNG, JPG, WEBP, or PDF");
-        continue;
-      }
-      if (file.size > MAX_BYTES) {
-        toast.error(`${file.name || "That file"} is larger than 8 MB`);
+      const problem = checkProofFile(file);
+      if (problem) {
+        toast.error(problem);
         continue;
       }
       accepted.push(file);
     }
-    // A payment holds at most MAX_FILES; say so instead of silently dropping the extra files.
-    const room = Math.max(0, MAX_FILES - existing.length - pending.length);
+    // A payment holds at most PROOF_MAX_FILES; say so instead of silently dropping the extra files.
+    const room = Math.max(0, PROOF_MAX_FILES - existing.length - pending.length);
     if (accepted.length > room) {
-      toast.error(`A payment can have at most ${MAX_FILES} files. ${room ? `Only ${room} more can be added.` : "Remove one first."}`);
+      toast.error(proofLimitMessage(room));
       accepted.splice(room);
     }
     if (accepted.length) onAdd(accepted);
@@ -101,7 +92,7 @@ export function ProofPicker({
     <input
       ref={inputRef}
       type="file"
-      accept="image/png,image/jpeg,image/webp,application/pdf"
+      accept={PROOF_ACCEPT}
       multiple
       className="sr-only"
       tabIndex={-1}

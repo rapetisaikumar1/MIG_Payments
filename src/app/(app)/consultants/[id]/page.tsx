@@ -13,11 +13,13 @@ import { Money } from "@/components/money";
 import { PageHeader, SectionHeader } from "@/components/page-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { PaymentDialog } from "@/components/payment-dialog";
+import { AttachButton } from "@/components/attachment-dialog";
 import { ProofGallery } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS, planStatusLabel, writeOffCents } from "@/lib/closure";
+import { formatMoney } from "@/lib/money";
 import { getConsultant } from "@/lib/queries";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import type { InstalmentView } from "@/lib/serialize";
@@ -48,6 +50,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
   const canEditPlan = user && !consultant.archived ? can(user, "plan:edit") : false;
   const canClose = user ? can(user, "plan:close") : false;
   const canReopen = user ? can(user, "plan:reopen") : false;
+  const canRemoveAnyProof = user ? can(user, "payment:verify") : false;
   const today = todayISO();
 
   const overdueCount = consultant.plans
@@ -142,6 +145,20 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
           <div className="grid gap-6">
             {consultant.plans.map((plan) => {
               const closed = plan.status === "CLOSED_EARLY";
+              // Same rule as the Update button: payments (and their files) can change on live, non-waived instalments.
+              const canUpdate = (instalment: InstalmentView) =>
+                canRecord && !(plan.status === "CANCELLED" || plan.status === "CLOSED_EARLY" || instalment.status === "WAIVED");
+              const attachButton = (instalment: InstalmentView, iconOnly = false) => (
+                <AttachButton
+                  iconOnly={iconOnly}
+                  instalmentId={instalment.id}
+                  title={`Instalment ${instalment.sequence} · ${consultant.name}`}
+                  description={`Due ${formatDisplayDate(instalment.dueDate)} · ${formatMoney(instalment.amountDueCents, plan.currency)}`}
+                  existing={instalment.proofs}
+                  currentUserId={user?.id ?? ""}
+                  canRemoveAny={canRemoveAnyProof}
+                />
+              );
               const nextDue =
                 plan.status === "ACTIVE"
                   ? plan.instalments.find((row) => row.status !== "PAID" && row.status !== "WAIVED")
@@ -286,8 +303,11 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                           {instalment.verificationStatus !== "NONE" ? <VerificationBadge status={instalment.verificationStatus} /> : null}
                           <div className="ml-auto flex items-center gap-2">
                             {instalment.proofs.length ? <ProofGallery proofs={instalment.proofs} /> : null}
-                            {canRecord && !(plan.status === "CANCELLED" || plan.status === "CLOSED_EARLY" || instalment.status === "WAIVED") ? (
-                              <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} instalment={instalment} />
+                            {canUpdate(instalment) ? (
+                              <>
+                                {attachButton(instalment)}
+                                <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} instalment={instalment} />
+                              </>
                             ) : null}
                           </div>
                         </div>
@@ -353,7 +373,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                           <TableCell>
                             {instalment.method ?? <span className="text-subtle-foreground">—</span>}
                             {instalment.reference ? (
-                              <span className="block max-w-40 truncate text-xs text-muted-foreground" title={instalment.reference}>
+                              <span className="block max-w-32 truncate text-xs text-muted-foreground" title={instalment.reference}>
                                 {instalment.reference}
                               </span>
                             ) : null}
@@ -370,7 +390,22 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             />
                           </TableCell>
                           <TableCell className="py-1.5">
-                            <ProofGallery proofs={instalment.proofs} />
+                            {canUpdate(instalment) ? (
+                              <div className="flex items-center gap-1">
+                                {/* Icon only: the table has no width to spare (thumbnails already show what's attached).
+                                    First in the cell, so the buttons line up from row to row whatever is attached. */}
+                                {attachButton(instalment, true)}
+                                {/* Smaller tiles (as on This month), at least two per line: next to the button, a cell
+                                    squeezed by the table would otherwise stack them one per line. */}
+                                {instalment.proofs.length ? (
+                                  <div className="min-w-[3.75rem] [&_button]:size-7">
+                                    <ProofGallery proofs={instalment.proofs} />
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <ProofGallery proofs={instalment.proofs} />
+                            )}
                           </TableCell>
                           {canRecord ? (
                             <TableCell className="text-right">

@@ -41,8 +41,14 @@ async function loadInstalmentForAttach(actor: SessionUser, instalmentId: string,
     include: { plan: { include: { consultant: true } }, proofs: true },
   });
   if (!instalment) throw new NotFoundError("Instalment not found");
+  if (instalment.plan.consultant.archived) {
+    throw new ValidationError("This consultant is archived, so screenshots can no longer be added.");
+  }
   if (instalment.plan.status === "CANCELLED" || instalment.plan.status === "CLOSED_EARLY") {
     throw new ValidationError("This plan is closed, so screenshots can no longer be added.");
+  }
+  if (instalment.waived) {
+    throw new ValidationError("This instalment was written off, so screenshots can no longer be added.");
   }
   if (instalment.proofs.length + count > MAX_PROOFS_PER_PAYMENT) {
     throw new ValidationError(`A payment can have at most ${MAX_PROOFS_PER_PAYMENT} files`);
@@ -105,6 +111,13 @@ async function commitProofs(
   const wasReviewed = instalment.verificationStatus === "CONFIRMED" || instalment.verificationStatus === "REJECTED";
   try {
     await prisma.$transaction(async (tx) => {
+      // Re-check the limit under a row lock: the count in loadInstalmentForAttach can't see
+      // uploads to the same payment that are committing at the same time.
+      await tx.$queryRaw`SELECT 1 FROM "Instalment" WHERE "id" = ${instalmentId} FOR UPDATE`;
+      const already = await tx.paymentProof.count({ where: { instalmentId } });
+      if (already + rows.length > MAX_PROOFS_PER_PAYMENT) {
+        throw new ValidationError(`A payment can have at most ${MAX_PROOFS_PER_PAYMENT} files`);
+      }
       const created = [];
       for (const data of rows) created.push(await tx.paymentProof.create({ data }));
 
@@ -143,6 +156,8 @@ async function commitProofs(
     });
   } catch (error) {
     await discardStored(storage, stored.map((file) => file.storageKey));
+    // Two requests finalizing the same upload: the loser hits the unique storage key.
+    if ((error as { code?: string } | null)?.code === "P2002") throw new ValidationError("Invalid proof path");
     throw error;
   }
 
@@ -282,9 +297,24 @@ export async function addUploadedProofs(
   instalmentId: string,
   uploads: { path: string; declaredType?: string; originalName: string }[],
 ) {
-  const instalment = await loadInstalmentForAttach(actor, instalmentId, uploads.length);
-  await assertUploadedPaths(instalmentId, uploads.map((upload) => upload.path));
   const storage = getProofStorage();
+  let instalment: AttachTarget;
+  try {
+    instalment = await loadInstalmentForAttach(actor, instalmentId, uploads.length);
+  } catch (error) {
+    // The browser already put these files in this instalment's folder, and they can no longer
+    // be committed (plan closed, consultant archived, limit reached): remove them. Only
+    // well-formed, uncommitted keys under this instalment are touched.
+    if (error instanceof ValidationError) {
+      const prefix = `${instalmentId}/`;
+      const paths = uploads
+        .map((upload) => upload.path)
+        .filter((path) => path.startsWith(prefix) && UPLOADED_KEY.test(path.slice(prefix.length)));
+      await discardStored(storage, paths);
+    }
+    throw error;
+  }
+  await assertUploadedPaths(instalmentId, uploads.map((upload) => upload.path));
   const stored = await loadUploadedProofs(storage, uploads);
   return commitProofs(actor, instalment, stored, storage);
 }
@@ -296,6 +326,12 @@ export async function removeProof(actor: SessionUser, proofId: string) {
     include: { instalment: { include: { plan: { include: { consultant: true } } } } },
   });
   if (!proof) throw new NotFoundError("Screenshot not found");
+  if (proof.instalment.plan.consultant.archived) {
+    throw new ValidationError("This consultant is archived, so screenshots can no longer be changed.");
+  }
+  if (proof.instalment.plan.status === "CANCELLED" || proof.instalment.plan.status === "CLOSED_EARLY") {
+    throw new ValidationError("This plan is closed, so screenshots can no longer be changed.");
+  }
   const canRemoveAny = can(actor, "payment:verify");
   if (!canRemoveAny && proof.uploadedById !== actor.id) {
     throw new ForbiddenError("You can only remove screenshots you uploaded");

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ValidationError } from "@/lib/errors";
 import { handleError, json } from "@/lib/http";
 import { requirePermission } from "@/lib/session";
 import { addProofs, addUploadedProofs } from "@/lib/services/proofs";
@@ -29,7 +30,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         uploads.map((upload) => ({ ...upload, originalName: upload.originalName || "screenshot" })),
       );
     } else {
-      const form = await request.formData();
+      const form = await request.formData().catch(() => {
+        throw new ValidationError("Send the files as multipart form data");
+      });
       const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);
       proofs = await addProofs(
         user,

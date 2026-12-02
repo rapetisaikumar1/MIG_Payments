@@ -13,13 +13,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
-import { ProofGallery, ProofPicker, type ExistingProof } from "@/components/proof-picker";
+import { AttachButton } from "@/components/attachment-dialog";
+import { ProofGallery, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VERIFICATION_LABELS } from "@/components/verification-badge";
-import { send, uploadProofFiles } from "@/lib/client-api";
+import { send } from "@/lib/client-api";
 import { formatDisplayDate, formatTimestamp } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
-import { centsToInput } from "@/lib/money";
+import { centsToInput, formatMoney } from "@/lib/money";
 
 type Row = {
   instalmentId: string;
@@ -49,12 +50,18 @@ export function QuickUpdateTable({
   canRecord,
   today,
   methods,
+  currentUserId,
+  canRemoveAny,
 }: {
   rows: Row[];
   canRecord: boolean;
   today: string;
   /** Active payment method names, in display order. */
   methods: string[];
+  /** The signed-in user (may remove the files they uploaded). */
+  currentUserId: string;
+  /** The user may remove anyone's files (payment:verify). */
+  canRemoveAny: boolean;
 }) {
   if (!rows.length) {
     return (
@@ -67,12 +74,12 @@ export function QuickUpdateTable({
 
   // Layout follows the width of the list itself (container query), not the viewport, so the sidebar,
   // a scrollbar, a long file count or a different font can't push the table into overflow:
-  //   ≥ 58rem  table; each editable row holds two stacked 28px controls per column (~78px rows)
-  //   < 58rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
+  //   ≥ 64rem  table; each editable row holds two stacked 28px controls per column (~78px rows)
+  //   < 64rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
     <DataTableShell>
       <div className="@container">
-      <div className="hidden @min-[58rem]:block">
+      <div className="hidden @min-[64rem]:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -87,14 +94,14 @@ export function QuickUpdateTable({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} />
+              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currentUserId={currentUserId} canRemoveAny={canRemoveAny} />
             ))}
           </TableBody>
         </Table>
       </div>
-      <ul className="divide-y divide-border @min-[58rem]:hidden">
+      <ul className="divide-y divide-border @min-[64rem]:hidden">
         {rows.map((row) => (
-          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} stacked />
+          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
         ))}
       </ul>
       </div>
@@ -120,7 +127,7 @@ function leftToPay(row: Row): { cents: number; urgent: boolean } | null {
   return { cents: row.outstandingCents, urgent: row.amountReceivedCents > 0 || row.status === "MISSED" };
 }
 
-const verificationVariant = { PENDING: "violet", CONFIRMED: "success", REJECTED: "danger" } as const;
+const verificationVariant ={ PENDING: "violet", CONFIRMED: "success", REJECTED: "danger" } as const;
 
 /** One-line verification state for dense rows; who/when/why moves to the tooltip (reason also shown inline when rejected). */
 function VerificationTag({ row }: { row: Row }) {
@@ -139,12 +146,16 @@ function QuickRow({
   canRecord,
   today,
   methods,
+  currentUserId,
+  canRemoveAny,
   stacked = false,
 }: {
   row: Row;
   canRecord: boolean;
   today: string;
   methods: string[];
+  currentUserId: string;
+  canRemoveAny: boolean;
   stacked?: boolean;
 }) {
   const router = useRouter();
@@ -152,7 +163,6 @@ function QuickRow({
   const [dateReceived, setDateReceived] = useState(row.dateReceived ?? "");
   const [method, setMethod] = useState(row.method ?? "");
   const [reference, setReference] = useState(row.reference ?? "");
-  const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
   // Closed plans reject new payments (see recordPayment), so their rows are read-only here too.
   const closed = row.planStatus === "CANCELLED" || row.planStatus === "CLOSED_EARLY";
@@ -181,8 +191,6 @@ function QuickRow({
       setDateReceived(saved.dateReceived ?? "");
       setMethod(saved.method ?? "");
       setReference(saved.reference ?? "");
-      if (files.length) await uploadProofFiles(row.instalmentId, files);
-      setFiles([]);
       toast.success(`${row.consultantName} updated. Waiting for verification.`);
       router.refresh();
     } catch (error) {
@@ -215,19 +223,23 @@ function QuickRow({
     ) : null;
 
   // Existing proofs as small thumbnails (the gallery's 36px tiles are scaled down to fit a dense row).
+  // In a table cell (sized to its content) a wrapping gallery would stack one tile per line, so
+  // there it is capped at four tiles per line.
   const proofs = row.proofs.length ? (
-    <div className="[&_button]:size-7">
+    <div className={stacked ? "[&_button]:size-7" : "w-max max-w-[7.75rem] [&_button]:size-7"}>
       <ProofGallery proofs={row.proofs} />
     </div>
   ) : null;
 
+  // Files upload on their own from the attachment dialog (not with Save / Mark paid).
   const picker = (
-    <ProofPicker
-      compact
-      existing={[]}
-      pending={files}
-      onAdd={(next) => setFiles((current) => [...current, ...next].slice(0, 8))}
-      onRemovePending={(index) => setFiles((current) => current.filter((_, item) => item !== index))}
+    <AttachButton
+      instalmentId={row.instalmentId}
+      title={`Instalment ${row.sequence} · ${row.consultantName}`}
+      description={`Due ${formatDisplayDate(row.dueDate)} · ${formatMoney(row.amountDueCents, row.currency)}`}
+      existing={row.proofs}
+      currentUserId={currentUserId}
+      canRemoveAny={canRemoveAny}
     />
   );
 
@@ -315,8 +327,8 @@ function QuickRow({
         <div className="flex flex-col items-start gap-1">
           <StatusBadge status={row.status} />
           <VerificationTag row={row} />
-          {/* Without an Update column, proofs sit with the status. */}
-          {canRecord ? null : proofs}
+          {/* Proofs sit with the status, so they don't widen the Update column. */}
+          {proofs}
         </div>
         {closedLabel ? <p className="text-xs text-muted-foreground">{closedLabel}</p> : null}
         {rejection}
@@ -349,14 +361,9 @@ function QuickRow({
       </TableCell>
       {canRecord ? (
         <TableCell className="w-px">
-          {locked ? (
-            proofs ? <div className="flex justify-end">{proofs}</div> : null
-          ) : (
+          {locked ? null : (
             <div className="flex flex-col items-end gap-1.5">
-              <div className="flex items-center gap-1.5">
-                {proofs}
-                {picker}
-              </div>
+              {picker}
               <div className="flex items-center gap-1.5">{saveButtons}</div>
             </div>
           )}

@@ -231,3 +231,48 @@ describe("direct proof uploads", () => {
     expect(await prisma.auditLog.count({ where: { action: "DELETE" } })).toBe(1);
   });
 });
+
+describe("attachment guards", () => {
+  const png = () => ({ bytes: solidPng(4, 4), declaredType: "image/png", originalName: "receipt.png" });
+
+  it("never exceeds the per-payment limit when uploads run at the same time", async () => {
+    const { staff, instalmentId } = await setup();
+    await addProofs(staff, instalmentId, Array.from({ length: 6 }, png));
+    const results = await Promise.allSettled([
+      addProofs(staff, instalmentId, [png(), png()]),
+      addProofs(staff, instalmentId, [png(), png()]),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await prisma.paymentProof.count({ where: { instalmentId } })).toBe(8);
+    // The refused batch leaves nothing behind in storage.
+    expect(storage.objects.size).toBe(8);
+  });
+
+  it("refuses new files and removals once the consultant is archived or the plan is closed", async () => {
+    const { staff, instalmentId } = await setup();
+    const [proof] = await addProofs(staff, instalmentId, [png()]);
+    const instalment = await prisma.instalment.findUniqueOrThrow({ where: { id: instalmentId }, include: { plan: true } });
+
+    await prisma.consultant.update({ where: { id: instalment.plan.consultantId }, data: { archived: true } });
+    await expect(addProofs(staff, instalmentId, [png()])).rejects.toThrow(/archived/);
+    await expect(removeProof(staff, proof.id)).rejects.toThrow(/archived/);
+
+    await prisma.consultant.update({ where: { id: instalment.plan.consultantId }, data: { archived: false } });
+    await prisma.paymentPlan.update({ where: { id: instalment.planId }, data: { status: "CANCELLED" } });
+    await expect(removeProof(staff, proof.id)).rejects.toThrow(/closed/);
+    expect(await prisma.paymentProof.count({ where: { instalmentId } })).toBe(1);
+  });
+
+  it("removes already-uploaded objects when finalizing is refused", async () => {
+    const { staff, instalmentId } = await setup();
+    const plan = await prepareProofUploads(staff, instalmentId, [{ name: "a.png", type: "image/png", size: 100 }]);
+    if (plan.mode !== "direct") throw new Error("expected direct mode");
+    const [upload] = plan.uploads;
+    await storage.put(upload.path, solidPng(4, 4));
+    await addProofs(staff, instalmentId, Array.from({ length: 8 }, png));
+    await expect(
+      addUploadedProofs(staff, instalmentId, [{ path: upload.path, declaredType: "image/png", originalName: "a.png" }]),
+    ).rejects.toThrow(/at most 8/);
+    expect(storage.objects.has(upload.path)).toBe(false);
+  });
+});
