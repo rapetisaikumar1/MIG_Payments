@@ -103,5 +103,10 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: [
+    // Every API path, even one ending in ".png": the static-file exclusion below must not
+    // skip the cross-site check for a state-changing call such as DELETE /api/x/abc.png.
+    "/api/:path*",
+    "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 };

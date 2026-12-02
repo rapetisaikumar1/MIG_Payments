@@ -147,8 +147,17 @@ export async function getOverview() {
   };
 }
 
+/**
+ * A search box value for Prisma `contains`: trimmed, with LIKE wildcards escaped. Prisma passes
+ * `%` and `_` through to Postgres, so "%" would otherwise match every name.
+ */
+export function searchTerm(value?: string) {
+  const term = value?.trim();
+  return term ? term.replace(/[\\%_]/g, "\\$&") : term;
+}
+
 export async function listConsultants(filters: { q?: string; currency?: Currency | ""; archived?: boolean }) {
-  const q = filters.q?.trim();
+  const q = searchTerm(filters.q);
   const consultants = await prisma.consultant.findMany({
     where: {
       archived: filters.archived ? undefined : false,
@@ -270,7 +279,7 @@ function emptyTotals() {
 
 export async function runReport(filters: ReportFilters) {
   const today = todayISO();
-  const q = filters.q?.trim();
+  const q = searchTerm(filters.q);
   const where: Prisma.InstalmentWhereInput = {
     plan: {
       // A cancelled plan is no longer collected, so its unpaid instalments are not overdue
@@ -476,7 +485,7 @@ export async function listVerificationQueue(filters: { status?: string; currency
     filters.status === "CONFIRMED" || filters.status === "REJECTED" || filters.status === "ALL"
       ? filters.status
       : "PENDING";
-  const q = filters.q?.trim();
+  const q = searchTerm(filters.q);
   const [rows, grouped] = await Promise.all([
     prisma.instalment.findMany({
       where: {
@@ -518,7 +527,7 @@ export async function listVerificationQueue(filters: { status?: string; currency
 }
 
 export async function listAudit(q?: string) {
-  const term = q?.trim();
+  const term = searchTerm(q);
   return prisma.auditLog.findMany({
     where: term
       ? {

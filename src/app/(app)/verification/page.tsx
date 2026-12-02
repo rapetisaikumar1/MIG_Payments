@@ -111,7 +111,7 @@ export default async function VerificationPage({
               <span>Consultant</span>
               <span>Due</span>
               <span className="text-right">Received</span>
-              <span title="Method / Reference">Method / Reference</span>
+              <span title="Method / Reference" className="pl-4">Method / Reference</span>
               <span>Recorded by</span>
               <span>Screenshot</span>
               <span>Status</span>
@@ -145,9 +145,18 @@ export default async function VerificationPage({
                         <span className="tabular">{row.sequence}</span>
                       </p>
                     </div>
-                    <div className="text-muted-foreground tabular @min-[62rem]:text-foreground">
+                    <div className="min-w-0 text-xs text-muted-foreground @min-[62rem]:text-[13px] @min-[62rem]:text-foreground">
                       <span className="@min-[62rem]:hidden">Due </span>
-                      {formatDisplayDate(row.dueDate)}
+                      <span className="tabular">{formatDisplayDate(row.dueDate)}</span>
+                      {/* Block layout: who recorded it shares the due-date line instead of taking its own row. */}
+                      {/* On a narrow list (phones) the two facts stack instead of wrapping mid-name. */}
+                      <span className="@max-[30rem]:block @min-[62rem]:hidden">
+                        <span className="@max-[30rem]:hidden">
+                          {" "}
+                          <span className="text-subtle-foreground">·</span>{" "}
+                        </span>
+                        Recorded by {row.recordedByName || "unknown"}
+                      </span>
                     </div>
                     <div className="text-right @max-[62rem]:-order-1">
                       <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium" />
@@ -155,7 +164,7 @@ export default async function VerificationPage({
                         {row.dateReceived ? formatDisplayDate(row.dateReceived) : "No date received"}
                       </p>
                     </div>
-                    <div className="min-w-0 @max-[62rem]:text-right">
+                    <div className="min-w-0 @max-[62rem]:text-right @min-[62rem]:pl-4">
                       <p className="truncate">{row.method ?? <span className="text-subtle-foreground">—</span>}</p>
                       {row.reference ? (
                         <p className="truncate text-xs text-muted-foreground" title={row.reference}>
@@ -163,15 +172,38 @@ export default async function VerificationPage({
                         </p>
                       ) : null}
                     </div>
-                    <div className="min-w-0 truncate text-muted-foreground @min-[62rem]:text-foreground" title={row.recordedByName || "unknown"}>
-                      <span className="@min-[62rem]:hidden">Recorded by </span>
+                    <div className="min-w-0 truncate @max-[62rem]:hidden" title={row.recordedByName || "unknown"}>
                       {row.recordedByName || "unknown"}
                     </div>
-                    <div className="@max-[62rem]:flex @max-[62rem]:justify-end [&_button]:size-8">
-                      {row.proofs.length ? (
+                    <div
+                      className={cn(
+                        "[&_button]:size-8 @max-[62rem]:col-start-2 @max-[62rem]:flex @max-[62rem]:justify-end",
+                        row.proofs.length ? null : "@max-[62rem]:hidden",
+                      )}
+                    >
+                      {row.proofs.length === 0 ? (
+                        <span className="text-subtle-foreground">—</span>
+                      ) : row.proofs.length <= 2 ? (
                         <ProofGallery proofs={row.proofs} />
                       ) : (
-                        <span className="text-subtle-foreground @max-[62rem]:hidden">—</span>
+                        <>
+                          {/* Block layout has room for every thumbnail. */}
+                          <div className="@min-[62rem]:hidden">
+                            <ProofGallery proofs={row.proofs} />
+                          </div>
+                          {/* One line in the table: the first thumbnail, then "+N" to the consultant page that shows them all. */}
+                          <div className="hidden items-center gap-1.5 @min-[62rem]:flex">
+                            <ProofGallery proofs={row.proofs.slice(0, 1)} />
+                            <Link
+                              href={`/consultants/${row.consultantId}`}
+                              className="text-xs font-medium text-muted-foreground tabular hover:text-foreground hover:underline"
+                              title={`${row.proofs.length - 1} more screenshots on the consultant page`}
+                              aria-label={`${row.proofs.length - 1} more screenshots on the consultant page`}
+                            >
+                              +{row.proofs.length - 1}
+                            </Link>
+                          </div>
+                        </>
                       )}
                     </div>
                     <div className="min-w-0">

@@ -94,7 +94,7 @@ export default async function ReportsPage({
       <ReportSummary view={filters.view} totals={report.totals} currency={filters.currency ?? ""} className="mb-5" />
       <DataTableShell
         toolbar={
-          <Form className={toolbarClasses} action="/reports">
+          <Form key={query} className={toolbarClasses} action="/reports">
             <input type="hidden" name="view" value={filters.view} />
             <SearchInput
               id="report-q"

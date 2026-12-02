@@ -88,8 +88,12 @@ export default async function SyncPage() {
         <section className="min-w-0">
           <SectionHeader title="What gets written" />
           <dl className="divide-y divide-border rounded-lg border border-border bg-card text-[13px]">
+            {/* Name over detail: the details are sentences, which wrap badly right-aligned. */}
             {WRITTEN.map(([name, detail]) => (
-              <Row key={name} label={<span className="font-medium text-foreground">{name}</span>} value={detail} muted />
+              <div key={name} className="grid gap-0.5 px-4 py-2.5">
+                <dt className="font-medium text-foreground">{name}</dt>
+                <dd className="text-muted-foreground">{detail}</dd>
+              </div>
             ))}
           </dl>
           <p className="mt-2.5 text-[13px] leading-5 text-muted-foreground">

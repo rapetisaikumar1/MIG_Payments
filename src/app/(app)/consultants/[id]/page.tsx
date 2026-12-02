@@ -41,9 +41,11 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
   if (!consultant) notFound();
   const canEdit = user ? can(user, "consultant:edit") : false;
   const canPlan = user ? can(user, "plan:create") : false;
-  const canRecord = user ? can(user, "payment:record") : false;
+  // An archived consultant's payments and schedules are read-only (the server refuses both),
+  // so don't offer the buttons. Closing and reopening a plan stay available.
+  const canRecord = user && !consultant.archived ? can(user, "payment:record") : false;
   const canArchive = user ? can(user, "consultant:archive") : false;
-  const canEditPlan = user ? can(user, "plan:edit") : false;
+  const canEditPlan = user && !consultant.archived ? can(user, "plan:edit") : false;
   const canClose = user ? can(user, "plan:close") : false;
   const canReopen = user ? can(user, "plan:reopen") : false;
   const today = todayISO();
@@ -73,7 +75,8 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
         actions={
           <>
             {canArchive ? (
-              <ArchiveConsultant id={consultant.id} name={consultant.name} archived={consultant.archived} />
+              // Phones: kept out of the header so the primary action stays on the first row; it sits at the page end.
+              <ArchiveConsultant id={consultant.id} name={consultant.name} archived={consultant.archived} className="max-sm:hidden" />
             ) : null}
             {canEdit ? (
               <Link href={`/consultants/${consultant.id}/edit`} className={cn(buttonVariants({ variant: "outline" }))}>
@@ -248,7 +251,10 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                     />
                   </StatGrid>
 
-                  <ul className="divide-y divide-border md:hidden">
+                  {/* Table only when the plan block is wide enough for all its columns (sidebar width varies);
+                      narrower blocks get the stacked list instead of a sideways-scrolling table. */}
+                  <div className="@container">
+                  <ul className="divide-y divide-border @min-[68rem]:hidden">
                     {plan.instalments.map((instalment) => (
                       <li key={instalment.id} className="grid grid-cols-1 gap-1.5 px-4 py-3 text-[13px]">
                         <div className="flex items-baseline justify-between gap-3">
@@ -291,7 +297,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                       </li>
                     ))}
                   </ul>
-                  <Table className="max-md:hidden">
+                  <Table className="hidden @min-[68rem]:table">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-10 tabular">#</TableHead>
@@ -383,6 +389,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
 
                   {plan.notes ? (
                     <div className="flex gap-4 border-t border-border px-4 py-2.5 text-xs leading-4">
@@ -396,6 +403,12 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
           </div>
         )}
       </section>
+
+      {canArchive ? (
+        <div className="mt-8 flex justify-end border-t border-border pt-4 sm:hidden">
+          <ArchiveConsultant id={consultant.id} name={consultant.name} archived={consultant.archived} />
+        </div>
+      ) : null}
     </div>
   );
 }

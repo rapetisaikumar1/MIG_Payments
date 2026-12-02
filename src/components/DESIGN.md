@@ -108,13 +108,14 @@ Don't override heights with `h-9/h-10` on buttons or inputs. Mix sizes in one ro
   - `meta` (new): inline facts under the title — e.g. "1 user holds this role · Last changed 2h ago". 13px muted, wraps.
   - `description`: one short sentence, **only when it tells the user something they can't see** (most pages: omit).
   - `actions`: ≤ 3 buttons; one `default` (primary), others `outline`/`ghost`. Primary is right-most.
-- **`SectionHeader({ title, description?, actions?, className? })`** — same file. Section title 14px/600; actions are
+- **`SectionHeader({ title, description?, actions?, className? })`** — same file. Section title 14px/600 (actions stay beside
+  the title/description on phones whenever ≥ 12rem is left for the text, otherwise they wrap below); actions are
   `Button variant="outline"` or a text link `className="text-[13px] font-medium text-primary hover:underline"`.
 - **`Breadcrumbs({ items })`** — `@/components/breadcrumbs`. Parent links muted, current page muted text.
 
 ### Summary strip (KPIs)
 - **`StatGrid({ columns?, size?, className? })` + `StatCard({ label, value, hint?, tone?, trend?, href?, icon? })`** — `@/components/stat-card`.
-- Renders one bordered container split into equal cells by hairlines (2 per row on phones, all in one row ≥ sm; 5–6 wrap).
+- Renders one bordered container split into equal cells by hairlines (2 per row on phones — an odd last cell spans the row; all in one row ≥ sm; 5–6 wrap).
   Column count is derived from the number of children; `columns` overrides. Old `grid-cols-*` classes in `className`
   are ignored; other classes (e.g. `mb-6`) apply to the container.
 - `StatCard` cell: label 12px muted / value 20px semibold tabular / hint 12px muted.
@@ -215,6 +216,7 @@ Long policy explanations belong in a `description`/help text, not an alert.
 ### Empty, loading, error
 - `EmptyState` — small centred text, no illustration. `bare` inside tables/containers; standalone gets a hairline box (icon prop shows a 16px glyph only standalone).
 - `Skeleton` for custom loaders; `(app)/loading.tsx` mirrors header → strip → toolbar → table.
+- `notFound()` from a signed-in page renders `(app)/not-found.tsx` inside the shell (sidebar stays); unknown URLs use the bare `app/not-found.tsx`.
 
 ### Shell (`app-shell.tsx`)
 232px gray sidebar (`bg-sidebar`, hairline right border). 28px nav items, 13px/500, 16px muted icons; active = `bg-sidebar-accent` + ink.

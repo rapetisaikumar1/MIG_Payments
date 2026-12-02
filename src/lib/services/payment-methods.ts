@@ -22,6 +22,14 @@ export type PaymentMethodView = {
 export const PAYMENT_METHOD_NAME_TAKEN_MESSAGE = "A payment method with that name already exists";
 export const PAYMENT_METHOD_NOT_IN_LIST_MESSAGE = "Choose a payment method from the list.";
 
+/**
+ * Prisma runs `equals` + `mode: "insensitive"` as ILIKE, so `%` and `_` in a name would act as
+ * wildcards ("E%" would match "EFT"). Escape them so the match is literal.
+ */
+function literal(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 /** Gap between consecutive sortOrder values, so the order stays readable in the database. */
 const SORT_STEP = 10;
 
@@ -62,7 +70,7 @@ async function loadMethod(id: string, db: Db = prisma): Promise<MethodRow> {
 
 async function assertNameFree(name: string, exceptId?: string) {
   const clash = await prisma.paymentMethod.findFirst({
-    where: { name: { equals: name, mode: "insensitive" }, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+    where: { name: { equals: literal(name), mode: "insensitive" }, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
     select: { id: true },
   });
   if (clash) throw new ValidationError(PAYMENT_METHOD_NAME_TAKEN_MESSAGE);
@@ -130,7 +138,7 @@ export async function resolvePaymentMethod(
   if (value === null) return null;
   if (value === current) return current;
   const match = await db.paymentMethod.findFirst({
-    where: { active: true, name: { equals: value, mode: "insensitive" } },
+    where: { active: true, name: { equals: literal(value), mode: "insensitive" } },
     select: { name: true },
   });
   if (!match) throw new ValidationError(PAYMENT_METHOD_NOT_IN_LIST_MESSAGE);

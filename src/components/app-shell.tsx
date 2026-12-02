@@ -237,7 +237,7 @@ export function AppShell({
             </span>
             <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--anchor-width) min-w-56">
+          <DropdownMenuContent side="top" align="start" sideOffset={6} className="w-(--anchor-width)">
             <DropdownMenuGroup>
               <DropdownMenuLabel className="font-normal">
                 <span className="block truncate text-[13px] font-medium text-foreground">{user.name}</span>

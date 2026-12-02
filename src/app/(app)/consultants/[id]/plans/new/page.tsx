@@ -16,6 +16,8 @@ export default async function NewPlanPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const consultant = await getConsultant(id);
   if (!consultant) notFound();
+  // Plans can't be added to an archived profile (the server refuses), so go back to it.
+  if (consultant.archived) redirect(`/consultants/${consultant.id}`);
   const suggested = addMonthsISO(`${todayISO().slice(0, 7)}-01`, 1);
   return (
     <div>

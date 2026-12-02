@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTableShell } from "@/components/data-table-shell";
 import { FormField } from "@/components/form-field";
+import { cn } from "cn";
 import { send } from "@/lib/client-api";
 import { centsToInput, dollarsToCents, formatMoney } from "@/lib/money";
 
@@ -132,7 +133,7 @@ export function PlanEditor({
         <h2 className="text-sm leading-6 font-semibold text-foreground">Plan details</h2>
         <div className="grid gap-4 md:grid-cols-2">
           <FormField label="Placement" htmlFor="edit-label">
-            <Input id="edit-label" value={label} onChange={(event) => setLabel(event.target.value)} />
+            <Input id="edit-label" value={label} onChange={(event) => setLabel(event.target.value)} maxLength={160} />
           </FormField>
           <FormField label="Plan status" htmlFor="edit-status">
             <NativeSelect
@@ -148,7 +149,7 @@ export function PlanEditor({
             </NativeSelect>
           </FormField>
           <FormField label="Notes" htmlFor="edit-notes" optional className="md:col-span-2">
-            <Textarea id="edit-notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            <Textarea id="edit-notes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} />
           </FormField>
         </div>
       </section>
@@ -174,9 +175,10 @@ export function PlanEditor({
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10 tabular">#</TableHead>
-                <TableHead className="w-44">Due date</TableHead>
-                <TableHead className="w-44 text-right">Amount due ({currency})</TableHead>
-                <TableHead className="text-right">Already received</TableHead>
+                <TableHead className="w-44 max-sm:w-auto">Due date</TableHead>
+                <TableHead className="w-44 text-right max-sm:w-auto">Amount due ({currency})</TableHead>
+                {/* Phones: the received amount moves under the amount input so the table fits without scrolling. */}
+                <TableHead className="text-right max-sm:hidden">Already received</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -188,7 +190,7 @@ export function PlanEditor({
                       type="date"
                       value={row.dueDate}
                       aria-label={`Due date for instalment ${index + 1}`}
-                      className="w-40 tabular"
+                      className="w-40 tabular max-sm:w-38"
                       onChange={(event) =>
                         setRows(rows.map((item) => (item.id === row.id ? { ...item, dueDate: event.target.value } : item)))
                       }
@@ -200,13 +202,20 @@ export function PlanEditor({
                       value={row.amount}
                       aria-label={`Amount due for instalment ${index + 1}`}
                       aria-invalid={parsed[index] === null ? true : undefined}
-                      className="ml-auto block w-32 text-right tabular"
+                      className="ml-auto block w-32 text-right tabular max-sm:w-24"
                       onChange={(event) =>
                         setRows(rows.map((item) => (item.id === row.id ? { ...item, amount: event.target.value } : item)))
                       }
                     />
+                    {row.receivedCents ? (
+                      <div className="mt-0.5 text-right text-xs text-muted-foreground tabular sm:hidden">
+                        {formatMoney(row.receivedCents, currency)} received
+                      </div>
+                    ) : null}
                   </TableCell>
-                  <TableCell className={row.receivedCents ? "text-right tabular" : "text-right tabular text-muted-foreground"}>
+                  <TableCell
+                    className={cn("text-right tabular max-sm:hidden", !row.receivedCents && "text-muted-foreground")}
+                  >
                     {formatMoney(row.receivedCents, currency)}
                   </TableCell>
                 </TableRow>

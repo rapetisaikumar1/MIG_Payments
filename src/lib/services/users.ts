@@ -19,6 +19,7 @@ import {
   userUpdateSchema,
 } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
+import { searchTerm } from "@/lib/queries";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { EMAIL_TAKEN_MESSAGE, LAST_SUPER_ADMIN_MESSAGE, withFriendlyDbErrors } from "@/lib/db-errors";
 import { LoginRateLimitError, releaseLoginAttempt, reserveLoginAttempt, type LoginLimit } from "@/lib/auth-rate";
@@ -162,10 +163,11 @@ export async function listUsers(actor: SessionUser, query: unknown = {}): Promis
   assertCan(actor, "user:view");
   const filters = userListQuerySchema.parse(query);
   const where: Prisma.UserWhereInput = {};
-  if (filters.q) {
+  const q = searchTerm(filters.q);
+  if (q) {
     where.OR = [
-      { name: { contains: filters.q, mode: "insensitive" } },
-      { email: { contains: filters.q, mode: "insensitive" } },
+      { name: { contains: q, mode: "insensitive" } },
+      { email: { contains: q, mode: "insensitive" } },
     ];
   }
   if (filters.roleId) where.roleId = filters.roleId;

@@ -51,7 +51,7 @@ export default async function ConsultantsPage({
       />
       <DataTableShell
         toolbar={
-          <Form className={toolbarClasses} action="/consultants">
+          <Form key={`${params.q ?? ""}|${currency ?? ""}|${params.archived ?? ""}`} className={toolbarClasses} action="/consultants">
             <SearchInput
               name="q"
               defaultValue={params.q ?? ""}

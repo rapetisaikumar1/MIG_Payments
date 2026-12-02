@@ -105,9 +105,14 @@ function assertGrantable(actor: SessionUser, permissions: readonly Action[]) {
   }
 }
 
+/** `equals` + `mode: "insensitive"` runs as ILIKE: escape `%`/`_` so they match literally. */
+function literal(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 async function assertNameFree(name: string, exceptRoleId?: string) {
   const clash = await prisma.role.findFirst({
-    where: { name: { equals: name, mode: "insensitive" }, ...(exceptRoleId ? { NOT: { id: exceptRoleId } } : {}) },
+    where: { name: { equals: literal(name), mode: "insensitive" }, ...(exceptRoleId ? { NOT: { id: exceptRoleId } } : {}) },
     select: { id: true },
   });
   if (clash) throw new ValidationError(ROLE_NAME_TAKEN_MESSAGE);

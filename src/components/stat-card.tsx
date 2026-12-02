@@ -135,7 +135,16 @@ export function StatGrid({
   const outer = tokens.filter((token) => !/(^|:)grid-cols-/.test(token)).join(" ");
   return (
     <div data-slot="stat-grid" data-size={size} className={cn("group/stat-grid overflow-hidden rounded-lg border border-border bg-card", outer)}>
-      <div className={cn("-mt-px -ml-px grid", count === 1 ? "grid-cols-1" : "grid-cols-2", smCols[count])}>{children}</div>
+      {/* Phones: 2 per row; an odd last cell spans the row so no empty half-cell is left behind. */}
+      <div
+        className={cn(
+          "-mt-px -ml-px grid",
+          count === 1 ? "grid-cols-1" : "grid-cols-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2",
+          smCols[count],
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }

@@ -56,10 +56,7 @@ export default async function OverviewPage() {
           value={String(overview.dueCount)}
           href="/dashboard"
           hint={
-            <>
-              {monthLabel} · <Money cents={overview.dueThisMonth.USD} currency="USD" /> ·{" "}
-              <Money cents={overview.dueThisMonth.CAD} currency="CAD" />
-            </>
+            <HintLines lead={monthLabel} usd={overview.dueThisMonth.USD} cad={overview.dueThisMonth.CAD} />
           }
         />
         <StatCard
@@ -79,10 +76,7 @@ export default async function OverviewPage() {
           href="/reports?view=missed"
           hint={
             overview.missedCount ? (
-              <>
-                Outstanding <Money cents={overview.outstandingMissed.USD} currency="USD" /> ·{" "}
-                <Money cents={overview.outstandingMissed.CAD} currency="CAD" />
-              </>
+              <HintLines lead="Outstanding" usd={overview.outstandingMissed.USD} cad={overview.outstandingMissed.CAD} />
             ) : (
               "Past due and not fully paid"
             )
@@ -189,5 +183,24 @@ export default async function OverviewPage() {
         </DataTableShell>
       </section>
     </div>
+  );
+}
+
+/**
+ * A strip hint with a lead line and both currencies. The amounts share a line only from xl, where
+ * the cell is wide enough; below that each takes its own line, so a "·" never starts or ends a line.
+ */
+function HintLines({ lead, usd, cad }: { lead: string; usd: number; cad: number }) {
+  return (
+    <span className="flex flex-col">
+      <span>{lead}</span>
+      <span className="flex flex-col xl:flex-row xl:gap-x-1.5">
+        <Money cents={usd} currency="USD" />
+        <span aria-hidden className="hidden xl:inline">
+          ·
+        </span>
+        <Money cents={cad} currency="CAD" />
+      </span>
+    </span>
   );
 }

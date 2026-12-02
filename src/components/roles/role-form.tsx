@@ -123,7 +123,8 @@ export function RoleForm({ role, grantable, editable }: Props) {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    // Typing clears the last submit error, so it never contradicts what's now entered.
+    <form onSubmit={onSubmit} onChange={() => setError(null)} noValidate>
       <section className="grid max-w-3xl gap-4" aria-labelledby={`${uid}-details`}>
         <h2 id={`${uid}-details`} className="text-sm leading-6 font-semibold text-foreground">
           Details

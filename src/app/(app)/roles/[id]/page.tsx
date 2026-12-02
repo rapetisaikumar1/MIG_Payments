@@ -156,7 +156,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
           />
         ) : (
           <>
-            <ul className="divide-y divide-border md:hidden">
+            <ul className="divide-y divide-border xl:hidden">
               {users.map((user) => (
                 <li key={user.id} className="flex items-start gap-3 px-4 py-2.5">
                   <Avatar size="sm" className={cn("mt-0.5", !user.active && "bg-muted text-subtle-foreground")}>
@@ -173,7 +173,7 @@ export default async function RolePage({ params }: { params: Promise<{ id: strin
                 </li>
               ))}
             </ul>
-            <Table className="min-w-[760px] max-md:hidden">
+            <Table className="min-w-[720px] max-xl:hidden">
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>

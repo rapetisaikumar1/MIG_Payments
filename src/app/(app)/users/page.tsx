@@ -33,18 +33,20 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   const canManage = can(actor, "user:manage");
   const canViewRoles = can(actor, "role:view");
 
-  const [everyone, users, assignableRoles] = await Promise.all([
+  const filtered = Boolean(q || roleId || status !== "all");
+  const [everyone, filteredUsers, assignableRoles] = await Promise.all([
     listUsers(actor, { status: "all" }),
-    listUsers(actor, { q: q || undefined, roleId: roleId || undefined, status }),
+    // Unfiltered, the list is everyone (same query and order), so don't load it twice.
+    filtered ? listUsers(actor, { q: q || undefined, roleId: roleId || undefined, status }) : null,
     canManage ? listAssignableRoles(actor) : Promise.resolve([]),
   ]);
+  const users = filteredUsers ?? everyone;
 
   const active = everyone.filter((user) => user.active).length;
   const mustChange = everyone.filter((user) => user.active && user.mustChangePassword).length;
   const roles = Array.from(new Map(everyone.map((user) => [user.role.id, user.role])).values()).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
-  const filtered = Boolean(q || roleId || status !== "all");
   const statusHref = (next: Status) => {
     const query = new URLSearchParams();
     if (q) query.set("q", q);
@@ -75,7 +77,9 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 items={segments.map((segment) => ({ ...segment, href: statusHref(segment.id) }))}
                 className="max-sm:w-full"
               />
-              <Form action="/users" className={cn(toolbarClasses, "max-sm:w-full")}>
+              {/* Keyed by the applied filters: the fields are uncontrolled, so without a remount a
+                  client-side "Clear" would leave the old role selected and Filter would re-apply it. */}
+              <Form key={`${q}|${roleId}|${status}`} action="/users" className={cn(toolbarClasses, "max-sm:w-full")}>
                 <label htmlFor="users-q" className="sr-only">
                   Search users
                 </label>
@@ -137,7 +141,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             />
           ) : (
             <>
-              <ul className="divide-y divide-border md:hidden">
+              <ul className="divide-y divide-border xl:hidden">
                 {users.map((user) => (
                   <li key={user.id} className="flex items-start gap-3 py-2.5 pr-2 pl-4">
                     <UserAvatar user={user} className="mt-0.5" />
@@ -164,7 +168,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </li>
                 ))}
               </ul>
-              <Table className="min-w-[900px] max-md:hidden">
+              <Table className="min-w-[900px] max-xl:hidden">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
@@ -181,13 +185,13 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 <TableBody>
                   {users.map((user) => (
                     <TableRow key={user.id}>
-                      <TableCell className="max-w-52">
+                      <TableCell className="max-w-44 min-[1400px]:max-w-64">
                         <div className="flex items-center gap-2.5">
                           <UserAvatar user={user} />
                           <UserName user={user} />
                         </div>
                       </TableCell>
-                      <TableCell className="max-w-56 truncate text-muted-foreground" title={user.email}>{user.email}</TableCell>
+                      <TableCell className="max-w-44 truncate text-muted-foreground min-[1400px]:max-w-64" title={user.email}>{user.email}</TableCell>
                       <TableCell>
                         <RoleBadge role={user.role} href={roleHref(user.role)} />
                       </TableCell>

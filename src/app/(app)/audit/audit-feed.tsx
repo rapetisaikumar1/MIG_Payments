@@ -1,6 +1,7 @@
 import type { AuditLog } from "@prisma/client";
 import { AuditActionBadge, humanizeEntityType } from "@/components/audit-action-badge";
-import { Avatar, AvatarFallback, initialsOf } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { initialsFor } from "@/components/users/format";
 import { formatAuditDay, formatAuditTime, groupByDay } from "@/lib/audit-days";
 import { isLongSummary } from "@/lib/audit-format";
 import { appTimeZone, formatTimestamp, todayISO } from "@/lib/dates";
@@ -83,7 +84,7 @@ function AuditRow({ entry, timeZone }: { entry: AuditEntry; timeZone: string }) 
         title={entry.actorEmail ?? undefined}
       >
         <Avatar size="sm" className="max-md:hidden">
-          <AvatarFallback>{initialsOf(name)}</AvatarFallback>
+          <AvatarFallback>{initialsFor(name)}</AvatarFallback>
         </Avatar>
         <span
           className={cn(

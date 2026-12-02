@@ -81,7 +81,13 @@ function CurrencyCell({
           aria-current={outstandingActive ? "true" : undefined}
           aria-label={`Show instalments with money left to pay in ${currency} (${formatMoney(totals.leftCents, currency)})`}
           title={`Show instalments with money left to pay in ${currency}`}
-          className={cn(linkBase, "whitespace-nowrap text-danger", outstandingActive && linkActive)}
+          className={cn(
+            linkBase,
+            // Red only while money is still owed (colour means status; a settled month reads neutral).
+            "whitespace-nowrap",
+            totals.leftCents > 0 ? "text-danger" : "hover:text-foreground",
+            outstandingActive && cn(linkActive, totals.leftCents > 0 ? null : "text-primary"),
+          )}
         >
           Left to pay <Money cents={totals.leftCents} currency={currency} className="font-medium" />
         </Link>
@@ -117,7 +123,7 @@ export function MonthSummaryStrip({
         label="Missed in this month"
         value={String(summary.missed)}
         tone={summary.missed ? "danger" : "default"}
-        hint={`${rowCount} instalments on the list`}
+        hint={`${rowCount} ${rowCount === 1 ? "instalment" : "instalments"} on the list`}
       />
     </StatGrid>
   );

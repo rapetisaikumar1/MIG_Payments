@@ -200,12 +200,13 @@ export function PaymentDialog({
                   id={`ref-${instalment.id}`}
                   value={reference}
                   onChange={(event) => setReference(event.target.value)}
+                  maxLength={80}
                   placeholder="Cheque or transfer reference"
                 />
               </FormField>
             </div>
             <FormField label="Notes" htmlFor={`notes-${instalment.id}`} optional>
-              <Textarea id={`notes-${instalment.id}`} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+              <Textarea id={`notes-${instalment.id}`} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} />
             </FormField>
             <FormField
               label="Transaction screenshot"

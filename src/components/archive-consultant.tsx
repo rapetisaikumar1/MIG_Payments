@@ -3,10 +3,21 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { send } from "@/lib/client-api";
 
-export function ArchiveConsultant({ id, name, archived }: { id: string; name: string; archived: boolean }) {
+export function ArchiveConsultant({
+  id,
+  name,
+  archived,
+  className,
+}: {
+  id: string;
+  name: string;
+  archived: boolean;
+  className?: string;
+}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -26,7 +37,7 @@ export function ArchiveConsultant({ id, name, archived }: { id: string; name: st
   }
 
   return (
-    <Button variant={archived ? "outline" : "ghost"} disabled={pending} onClick={toggle} className={archived ? undefined : "text-muted-foreground hover:text-foreground"}>
+    <Button variant={archived ? "outline" : "ghost"} disabled={pending} onClick={toggle} className={cn(!archived && "text-muted-foreground hover:text-foreground", className)}>
       {archived ? "Restore profile" : "Archive profile"}
     </Button>
   );

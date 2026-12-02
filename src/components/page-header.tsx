@@ -61,7 +61,7 @@ export function SectionHeader({
 }) {
   return (
     <div data-slot="section-header" className={cn("mb-2.5 flex flex-wrap items-end justify-between gap-x-4 gap-y-1.5", className)}>
-      <div className="min-w-0">
+      <div className="min-w-0 flex-[1_1_12rem]">
         <h2 className="flex items-center gap-2 text-sm leading-6 font-semibold text-foreground">{title}</h2>
         {description ? <p className="text-[13px] leading-5 text-muted-foreground">{description}</p> : null}
       </div>

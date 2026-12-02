@@ -5,6 +5,7 @@ import { requirePageUser } from "@/lib/session";
 import { readGoogleConfig } from "@/lib/google/config";
 import { startScheduler } from "@/lib/google/scheduler";
 import { prisma } from "@/lib/prisma";
+import { pendingVerificationWhere } from "@/lib/queries";
 import { ACCOUNT_PATH, can } from "@/lib/permissions";
 import { PATHNAME_HEADER } from "@/lib/jwt";
 
@@ -24,14 +25,15 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
       : google.status === "ready"
         ? "Sheets sync incomplete"
         : "Sheets sync off";
-  const pendingVerification = can(user, "payment:verify")
-    ? await prisma.instalment.count({
-        where: { verificationStatus: "PENDING", waived: false, plan: { consultant: { archived: false } } },
-      })
+  // While a password change is pending every page bounces to the account page, so the
+  // sidebar shows no nav items; the account menu (Change password / Sign out) still works.
+  const navPermissions = user.mustChangePassword ? [] : user.permissions;
+  const pendingVerification = navPermissions.length > 0 && can(user, "payment:verify")
+    ? await prisma.instalment.count({ where: pendingVerificationWhere })
     : 0;
   return (
     <AppShell
-      user={{ name: user.name, email: user.email, roleName: user.roleName, permissions: user.permissions }}
+      user={{ name: user.name, email: user.email, roleName: user.roleName, permissions: navPermissions }}
       syncLabel={syncLabel}
       pendingVerification={pendingVerification}
     >

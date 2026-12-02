@@ -69,7 +69,7 @@ export default async function RolesPage() {
                 </li>
               ))}
             </ul>
-            <Table className="min-w-[860px] max-md:hidden">
+            <Table className="min-w-[720px] max-md:hidden">
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-64">Role</TableHead>
@@ -120,8 +120,9 @@ function moduleSummary(role: RoleView) {
 
 function RoleName({ role }: { role: RoleView }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Link href={`/roles/${role.id}`} className="truncate font-medium text-foreground outline-none hover:underline focus-visible:underline" title={role.name}>
+    // Phones wrap the name (next to the row buttons it would truncate to a few letters).
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:flex-nowrap">
+      <Link href={`/roles/${role.id}`} className="min-w-0 font-medium text-foreground outline-none [overflow-wrap:anywhere] hover:underline focus-visible:underline md:truncate" title={role.name}>
         {role.name}
       </Link>
       {role.isSystem ? <Badge variant="secondary">System</Badge> : <Badge variant="outline">Custom</Badge>}

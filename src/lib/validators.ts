@@ -57,7 +57,9 @@ export const paymentSchema = z.object({
 export const passwordSchema = z
   .string()
   .min(10, "Password must be at least 10 characters")
-  .max(200, "Password must be at most 200 characters")
+  .max(72, "Password must be at most 72 characters")
+  // bcrypt only uses the first 72 bytes; longer (or multi-byte) passwords would be silently cut.
+  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password is too long")
   .regex(/[A-Za-z]/, "Password must include a letter")
   .regex(/[0-9]/, "Password must include a number");
 

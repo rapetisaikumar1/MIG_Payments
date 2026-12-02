@@ -60,7 +60,7 @@ export function ConsultantForm({
           <p className="text-[13px] leading-5 text-muted-foreground">Name, payment currency and anything the team should know.</p>
         </div>
         <FormField label="Name" htmlFor="name">
-          <Input id="name" value={name} onChange={(event) => setName(event.target.value)} required />
+          <Input id="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
         </FormField>
         <FormField
           label="Payment currency"
@@ -88,7 +88,7 @@ export function ConsultantForm({
           </Select>
         </FormField>
         <FormField label="Notes" htmlFor="notes" optional>
-          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} />
+          <Textarea id="notes" value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} maxLength={1000} />
         </FormField>
       </section>
       <div className="flex justify-end gap-2 border-t border-border pt-4">

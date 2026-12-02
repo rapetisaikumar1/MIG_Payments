@@ -13,6 +13,7 @@ import { SegmentedLinks } from "@/components/link-tabs";
 import { PageHeader } from "@/components/page-header";
 import { appTimeZone, isDateOnly } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import { searchTerm } from "@/lib/queries";
 import { requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
@@ -50,12 +51,13 @@ export default async function AuditPage({
   if (kind === "changes") filters.push({ action: { notIn: SESSION_ACTIONS } });
   if (kind === "sessions") filters.push({ action: { in: SESSION_ACTIONS } });
   if (term) {
+    const like = searchTerm(term);
     filters.push({
       OR: [
-        { summary: { contains: term, mode: "insensitive" } },
-        { actorName: { contains: term, mode: "insensitive" } },
-        { actorEmail: { contains: term, mode: "insensitive" } },
-        { entityType: { contains: term, mode: "insensitive" } },
+        { summary: { contains: like, mode: "insensitive" } },
+        { actorName: { contains: like, mode: "insensitive" } },
+        { actorEmail: { contains: like, mode: "insensitive" } },
+        { entityType: { contains: like, mode: "insensitive" } },
       ],
     });
   }
@@ -88,13 +90,13 @@ export default async function AuditPage({
       },
     }),
     prisma.auditLog.count({ where }),
-    prisma.auditLog.findMany({
-      distinct: ["actorEmail"],
-      select: { actorEmail: true, actorName: true },
-      orderBy: { actorEmail: "asc" },
-    }),
-    prisma.auditLog.findMany({ distinct: ["action"], select: { action: true }, orderBy: { action: "asc" } }),
-    prisma.auditLog.findMany({ distinct: ["entityType"], select: { entityType: true }, orderBy: { entityType: "asc" } }),
+    // groupBy (SQL GROUP BY) rather than findMany({ distinct }), which Prisma de-duplicates
+    // in memory after reading every audit row.
+    prisma.auditLog
+      .groupBy({ by: ["actorEmail"], _max: { actorName: true }, orderBy: { actorEmail: "asc" } })
+      .then((groups) => groups.map((group) => ({ actorEmail: group.actorEmail, actorName: group._max.actorName }))),
+    prisma.auditLog.groupBy({ by: ["action"], orderBy: { action: "asc" } }),
+    prisma.auditLog.groupBy({ by: ["entityType"], orderBy: { entityType: "asc" } }),
   ]);
   // The kind switch is a view, not a filter: "Clear" keeps it.
   const filtered = Boolean(term || params.actor || params.action || params.entity || from || to);
@@ -140,7 +142,9 @@ export default async function AuditPage({
               }))}
               className="max-sm:w-full"
             />
-            <Form action="/audit" className={cn(toolbarClasses, "max-sm:w-full")}>
+            {/* Keyed by the applied filters: the fields are uncontrolled, so without a remount a
+                client-side "Clear" would leave old selections in place and Filter would re-apply them. */}
+            <Form key={href({})} action="/audit" className={cn(toolbarClasses, "max-sm:w-full")}>
               {kind !== "all" ? <input type="hidden" name="kind" value={kind} /> : null}
               <SearchInput
                 id="audit-q"

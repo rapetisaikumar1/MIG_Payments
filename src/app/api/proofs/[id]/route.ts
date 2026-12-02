@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { handleError } from "@/lib/http";
 import { requirePermission } from "@/lib/session";
 import { readProof, removeProof } from "@/lib/services/proofs";
+import { PROOF_MIME } from "@/lib/storage/inspect-proof";
+
+// Saved copies get a real extension (".png", not ".img") so they open in the right app.
+const EXTENSION_BY_MIME: Record<string, string> = Object.fromEntries(
+  Object.entries(PROOF_MIME).map(([extension, mime]) => [mime, extension]),
+);
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -16,7 +22,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       headers: {
         "content-type": proof.contentType,
         "content-length": String(bytes.length),
-        "content-disposition": `inline; filename="${proof.id}.${proof.contentType === "application/pdf" ? "pdf" : "img"}"`,
+        "content-disposition": `inline; filename="${proof.id}.${EXTENSION_BY_MIME[proof.contentType] ?? "bin"}"`,
         "cache-control": "private, no-store",
         "x-content-type-options": "nosniff",
       },

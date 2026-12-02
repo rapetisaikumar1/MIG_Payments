@@ -102,7 +102,7 @@ export function ClosePlanDialog({
               </FormField>
             </div>
             <FormField label="Notes" htmlFor={`notes-${planId}`} hint="At least 3 characters. Explain what was agreed.">
-              <Textarea id={`notes-${planId}`} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
+              <Textarea id={`notes-${planId}`} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} />
             </FormField>
             <div className="overflow-hidden rounded-md border border-border">
               <dl className="divide-y divide-border text-[13px] leading-5">
@@ -174,7 +174,7 @@ export function ReopenPlanDialog({ planId, label }: { planId: string; label: str
             </DialogDescription>
           </DialogHeader>
           <FormField label="Reason" htmlFor={`reopen-${planId}`} hint="At least 3 characters.">
-            <Textarea id={`reopen-${planId}`} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} />
+            <Textarea id={`reopen-${planId}`} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={1000} />
           </FormField>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>

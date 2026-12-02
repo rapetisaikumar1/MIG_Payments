@@ -135,9 +135,37 @@ export function PlanBuilder({
     }
   }
 
+  // Schedule vs plan total. Desktop: beside the heading; phones: under it, where it can wrap.
+  // A <span>: the description slot already renders inside a <p>.
+  function totalsLine(className: string) {
+    if (sum === null) return null;
+    return (
+      <span className={cn("flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px]", className)}>
+        <span className="text-muted-foreground">
+          Schedule total{" "}
+          <strong className="tabular font-semibold text-foreground">{formatMoney(sum, currency)}</strong>
+        </span>
+        {target !== null ? (
+          <span className={cn("font-medium", mismatch ? "text-danger" : "text-success")}>
+            Plan total <span className="tabular">{formatMoney(target, currency)}</span>
+            {mismatch ? (
+              <>
+                {" · off by "}
+                <span className="tabular">{formatMoney(Math.abs(target - sum), currency)}</span>
+              </>
+            ) : (
+              " · matches"
+            )}
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+
   return (
-    <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-[320px_minmax(0,1fr)]">
-      <section className="grid gap-4 lg:sticky lg:top-6">
+    // Side by side only from xl: beside the sidebar at lg the schedule column is too narrow for its table.
+    <div className="grid items-start gap-x-8 gap-y-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <section className="grid gap-4 max-xl:max-w-2xl xl:sticky xl:top-6">
         <h2 className="text-sm leading-6 font-semibold text-foreground">
           Plan details<span className="sr-only"> for {consultantName}</span>
         </h2>
@@ -146,6 +174,7 @@ export function PlanBuilder({
             id="label"
             value={label}
             onChange={(event) => setLabel(event.target.value)}
+            maxLength={160}
             placeholder="Northwind Logistics — analyst"
           />
         </FormField>
@@ -177,7 +206,7 @@ export function PlanBuilder({
           </p>
         </div>
         <FormField label="Notes" htmlFor="plan-notes" optional>
-          <Textarea id="plan-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <Textarea id="plan-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={1000} />
         </FormField>
       </section>
 
@@ -193,29 +222,8 @@ export function PlanBuilder({
               ) : null}
             </>
           }
-          actions={
-            sum !== null ? (
-              <p className="flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-[13px]">
-                <span className="text-muted-foreground">
-                  Schedule total{" "}
-                  <strong className="tabular font-semibold text-foreground">{formatMoney(sum, currency)}</strong>
-                </span>
-                {target !== null ? (
-                  <span className={cn("font-medium", mismatch ? "text-danger" : "text-success")}>
-                    Plan total <span className="tabular">{formatMoney(target, currency)}</span>
-                    {mismatch ? (
-                      <>
-                        {" · off by "}
-                        <span className="tabular">{formatMoney(Math.abs(target - sum), currency)}</span>
-                      </>
-                    ) : (
-                      " · matches"
-                    )}
-                  </span>
-                ) : null}
-              </p>
-            ) : null
-          }
+          description={totalsLine("mt-0.5 sm:hidden")}
+          actions={totalsLine("justify-end max-sm:hidden")}
         >
           {rows.length === 0 ? (
             <EmptyState
@@ -228,9 +236,10 @@ export function PlanBuilder({
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10 tabular">#</TableHead>
-                  <TableHead className="w-44">Due date</TableHead>
-                  <TableHead className="w-40 text-right">Amount ({currency})</TableHead>
-                  <TableHead>Preview</TableHead>
+                  <TableHead className="w-44 max-sm:w-auto">Due date</TableHead>
+                  <TableHead className="w-40 text-right max-sm:w-auto">Amount ({currency})</TableHead>
+                  {/* Phones: no preview column (the table would scroll sideways); amount errors show under the input. */}
+                  <TableHead className="max-sm:hidden">Preview</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -244,7 +253,7 @@ export function PlanBuilder({
                         type="date"
                         value={row.dueDate}
                         aria-label={`Due date for instalment ${index + 1}`}
-                        className="w-40 tabular"
+                        className="w-40 tabular max-sm:w-38"
                         onChange={(event) =>
                           setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, dueDate: event.target.value } : item)))
                         }
@@ -256,14 +265,21 @@ export function PlanBuilder({
                         value={row.amount}
                         aria-label={`Amount for instalment ${index + 1}`}
                         aria-invalid={parsedRows[index]?.error ? true : undefined}
-                        className="ml-auto block w-32 text-right tabular"
+                        className="ml-auto block w-32 text-right tabular max-sm:w-24"
                         onChange={(event) =>
                           setRows(rows.map((item, itemIndex) => (itemIndex === index ? { ...item, amount: event.target.value } : item)))
                         }
                       />
+                      {parsedRows[index]?.error ? (
+                        <div className="mt-0.5 max-w-24 text-right text-xs whitespace-normal text-danger sm:hidden">{parsedRows[index].error}</div>
+                      ) : null}
                     </TableCell>
                     <TableCell
-                      className={cn("text-[13px]", parsedRows[index]?.error ? "text-danger" : "tabular text-muted-foreground")}
+                      className={cn(
+                        "text-[13px] max-sm:hidden",
+                        // An error wraps instead of widening the table past its container.
+                        parsedRows[index]?.error ? "min-w-40 whitespace-normal text-danger" : "tabular text-muted-foreground",
+                      )}
                     >
                       {/* The date can be mid-edit (year "0002" while typing), which formatDisplayDate rejects. */}
                       {parsedRows[index]?.amountCents === null
