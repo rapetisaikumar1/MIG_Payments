@@ -156,6 +156,18 @@ export function searchTerm(value?: string) {
   return term ? term.replace(/[\\%_]/g, "\\$&") : term;
 }
 
+/** One-word standing of a consultant for the list, from their plans (most urgent first). */
+export type ConsultantStatus = "ARCHIVED" | "OVERDUE" | "ACTIVE" | "COMPLETED" | "CLOSED" | "NO_PLANS";
+
+function consultantStatus(archived: boolean, planStatuses: string[], missedCount: number): ConsultantStatus {
+  if (archived) return "ARCHIVED";
+  if (missedCount > 0) return "OVERDUE";
+  if (planStatuses.includes("ACTIVE")) return "ACTIVE";
+  if (planStatuses.includes("COMPLETED")) return "COMPLETED";
+  if (planStatuses.length) return "CLOSED"; // only closed-early or cancelled plans
+  return "NO_PLANS";
+}
+
 export async function listConsultants(filters: { q?: string; currency?: Currency | ""; archived?: boolean }) {
   const q = searchTerm(filters.q);
   const consultants = await prisma.consultant.findMany({
@@ -193,6 +205,7 @@ export async function listConsultants(filters: { q?: string; currency?: Currency
       receivedCents: received,
       outstandingCents: livePlans.reduce((sum, plan) => sum + plan.outstandingCents, 0),
       missedCount: missed,
+      status: consultantStatus(consultant.archived, plans.map((plan) => plan.status), missed),
     };
   });
 }

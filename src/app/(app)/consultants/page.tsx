@@ -11,7 +11,7 @@ import { DataTableShell, SearchInput, toolbarClasses } from "@/components/data-t
 import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
-import { listConsultants } from "@/lib/queries";
+import { listConsultants, type ConsultantStatus } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
@@ -125,7 +125,7 @@ export default async function ConsultantsPage({
                       <Link href={`/consultants/${consultant.id}`} className="truncate text-[13px] font-medium text-foreground hover:underline" title={consultant.name}>
                         {consultant.name}
                       </Link>
-                      {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
+                      <ConsultantStatusBadge status={consultant.status} />
                     </div>
                     <Money
                       cents={consultant.outstandingCents}
@@ -149,6 +149,7 @@ export default async function ConsultantsPage({
             <TableHeader>
               <TableRow>
                 <TableHead>Consultant</TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead>Currency</TableHead>
                 <TableHead className="text-right tabular">Plans</TableHead>
                 <TableHead className="text-right tabular">Contracted</TableHead>
@@ -170,10 +171,12 @@ export default async function ConsultantsPage({
                           >
                             {consultant.name}
                           </Link>
-                          {consultant.archived ? <Badge variant="neutral">Archived</Badge> : null}
                         </div>
                       </div>
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    <ConsultantStatusBadge status={consultant.status} />
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline">{consultant.currency}</Badge>
@@ -204,5 +207,23 @@ export default async function ConsultantsPage({
         )}
       </DataTableShell>
     </div>
+  );
+}
+
+const STATUS_BADGE: Record<ConsultantStatus, { label: string; variant: "success" | "danger" | "info" | "neutral" | "outline"; hint: string }> = {
+  OVERDUE: { label: "Overdue", variant: "danger", hint: "An instalment is past due and not fully paid" },
+  ACTIVE: { label: "Active", variant: "success", hint: "Has an active plan and is up to date" },
+  COMPLETED: { label: "Completed", variant: "info", hint: "All plans are paid in full" },
+  CLOSED: { label: "Closed", variant: "neutral", hint: "Only plans that were closed early or cancelled" },
+  NO_PLANS: { label: "No plans", variant: "outline", hint: "No payment plan yet" },
+  ARCHIVED: { label: "Archived", variant: "neutral", hint: "Profile is archived" },
+};
+
+function ConsultantStatusBadge({ status }: { status: ConsultantStatus }) {
+  const badge = STATUS_BADGE[status];
+  return (
+    <Badge variant={badge.variant} title={badge.hint} className="shrink-0">
+      {badge.label}
+    </Badge>
   );
 }
