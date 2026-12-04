@@ -53,8 +53,27 @@ beforeEach(async () => {
 
 const DEFAULT_CODES = DEFAULT_CURRENCIES.map((currency) => currency.code);
 
+/** An active account from before accounts had a currency: its entries still choose one. */
+const NO_CURRENCY = "Old account";
+
+/**
+ * Accounts this file needs beyond the shared TEST_ACCOUNTS fixtures (EFT CAD, Wire USD, Cheque
+ * CAD, Bank transfer INR, Interac CAD, Cash USD, Other USD): one in EUR, one in GBP and one with
+ * no currency. Added here rather than to TEST_ACCOUNTS, whose exact list other test files assert.
+ */
+async function addAccounts() {
+  await prisma.paymentMethod.createMany({
+    data: [
+      { id: "pm_sepa", name: "SEPA", currency: "EUR", sortOrder: 100 },
+      { id: "pm_uk", name: "UK transfer", currency: "GBP", sortOrder: 110 },
+      { id: "pm_old", name: NO_CURRENCY, currency: null, sortOrder: 120 },
+    ],
+  });
+}
+
 /** Admin (plans + verification), staff (records payments) and a CAD plan for "Charvi". */
 async function setup(prefix = "ap") {
+  await addAccounts();
   const admin = asActor(await makeUser("ADMIN", `${prefix}-admin@example.com`));
   const staff = asActor(await makeUser("ACCOUNTS_STAFF", `${prefix}-staff@example.com`));
   const consultant = await createConsultant(admin, { name: "Charvi", currency: "CAD" });
@@ -177,8 +196,10 @@ describe("currency list", () => {
   it("counts the entries saved with each code", async () => {
     const actor = asActor(await makeUser("SUPER_ADMIN", "cur-usage@example.com"));
     const { staff, first, second } = await setup("usage");
-    await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "100" }, { method: "EFT", currency: "INR", amount: "200" }] });
-    await saveActualPayments(staff, second.id, { entries: [{ method: "EFT", currency: "USD", amount: "5" }] });
+    await saveActualPayments(staff, first.id, {
+      entries: [{ method: "Bank transfer", currency: "INR", amount: "100" }, { method: "Bank transfer", currency: "INR", amount: "200" }],
+    });
+    await saveActualPayments(staff, second.id, { entries: [{ method: "Wire", currency: "USD", amount: "5" }] });
     const usage = Object.fromEntries((await listCurrencies(actor)).map((row) => [row.code, row.usageCount]));
     expect(usage).toEqual({ USD: 1, CAD: 0, INR: 2, EUR: 0, GBP: 0 });
   });
@@ -272,35 +293,35 @@ describe("saveActualPayments", () => {
     const { staff, first } = await setup();
     const added = await saveActualPayments(staff, first.id, {
       entries: [
-        { method: "EFT", currency: "inr", amount: "50,000" },
-        { method: "wire", currency: "INR", amount: "25000.5" },
+        { method: "Bank transfer", currency: "inr", amount: "50,000" },
+        { method: "bank TRANSFER", currency: "INR", amount: "25000.5" },
         { method: "  Cash ", currency: "USD", amount: "300" },
       ],
     });
     // Methods are matched case-insensitively and stored with the list's spelling.
     expect(added.map(({ method, currency, amount }) => ({ method, currency, amount }))).toEqual([
-      { method: "EFT", currency: "INR", amount: "50000.00" },
-      { method: "Wire", currency: "INR", amount: "25000.50" },
+      { method: "Bank transfer", currency: "INR", amount: "50000.00" },
+      { method: "Bank transfer", currency: "INR", amount: "25000.50" },
       { method: "Cash", currency: "USD", amount: "300.00" },
     ]);
-    expect((await entriesOf(first.id)).map((row) => row.method)).toEqual(["EFT", "Wire", "Cash"]);
+    expect((await entriesOf(first.id)).map((row) => row.method)).toEqual(["Bank transfer", "Bank transfer", "Cash"]);
     const stored = await entriesOf(first.id);
     expect(stored.map((row) => row.position)).toEqual([0, 1, 2]);
     expect(stored.every((row) => row.createdById === staff.id)).toBe(true);
 
-    // Reorder (USD first), change the second INR, drop the first INR, add a EUR.
+    // Reorder (USD first), move the second INR to a CAD account, drop the first INR, add a EUR.
     const [inr1, inr2, usd] = added;
     const saved = await saveActualPayments(staff, first.id, {
       entries: [
         { id: usd.id, method: "Cash", currency: "USD", amount: "300.00" },
-        { id: inr2.id, method: "Interac", currency: "INR", amount: "26,000" },
-        { method: "EFT", currency: "EUR", amount: "10" },
+        { id: inr2.id, method: "Interac", currency: "CAD", amount: "26,000" },
+        { method: "SEPA", currency: "EUR", amount: "10" },
       ],
     });
     expect(saved).toEqual([
       { id: usd.id, method: "Cash", currency: "USD", amount: "300.00" },
-      { id: inr2.id, method: "Interac", currency: "INR", amount: "26000.00" },
-      { id: expect.any(String), method: "EFT", currency: "EUR", amount: "10.00" },
+      { id: inr2.id, method: "Interac", currency: "CAD", amount: "26000.00" },
+      { id: expect.any(String), method: "SEPA", currency: "EUR", amount: "10.00" },
     ]);
     expect(await prisma.actualPayment.findUnique({ where: { id: inr1.id } })).toBeNull();
     expect((await entriesOf(first.id)).map((row) => row.position)).toEqual([0, 1, 2]);
@@ -313,27 +334,27 @@ describe("saveActualPayments", () => {
   it("writes one readable audit row per added, changed or removed entry, and nothing for a no-op", async () => {
     const { staff, first } = await setup("audit");
     const added = await saveActualPayments(staff, first.id, {
-      entries: [{ method: "EFT", currency: "INR", amount: "50000" }, { method: "EFT", currency: "USD", amount: "1234567.8" }],
+      entries: [{ method: "Bank transfer", currency: "INR", amount: "50000" }, { method: "Wire", currency: "USD", amount: "1234567.8" }],
     });
     // Rows written in one transaction can share a timestamp, so compare without relying on order.
     const created = await apAudit(first.id);
     expect(created.map((row) => [row.action, row.summary]).sort()).toEqual([
-      ["CREATE", "Added actual payment EFT · INR 50,000.00 to instalment 1 for Charvi"],
-      ["CREATE", "Added actual payment EFT · USD 1,234,567.80 to instalment 1 for Charvi"],
+      ["CREATE", "Added actual payment Bank transfer · INR 50,000.00 to instalment 1 for Charvi"],
+      ["CREATE", "Added actual payment Wire · USD 1,234,567.80 to instalment 1 for Charvi"],
     ]);
-    expect(created.find((row) => row.summary.includes("INR"))?.after).toEqual({ method: "EFT", currency: "INR", amount: "50000.00" });
+    expect(created.find((row) => row.summary.includes("INR"))?.after).toEqual({ method: "Bank transfer", currency: "INR", amount: "50000.00" });
     expect(created.every((row) => row.actorId === staff.id)).toBe(true);
 
     // Same list again (amount spelled differently but equal): nothing written.
     await saveActualPayments(staff, first.id, {
       entries: [
-        { id: added[0].id, method: "EFT", currency: "INR", amount: "50,000.00" },
-        { id: added[1].id, method: "eft", currency: "usd", amount: "1234567.80" },
+        { id: added[0].id, method: "Bank transfer", currency: "INR", amount: "50,000.00" },
+        { id: added[1].id, method: "wire", currency: "usd", amount: "1234567.80" },
       ],
     });
     expect(await apAudit(first.id)).toHaveLength(2);
 
-    await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, method: "EFT", currency: "EUR", amount: "600" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, method: "SEPA", currency: "EUR", amount: "600" }] });
     const firstIds = new Set(created.map((row) => row.id));
     const later = (await apAudit(first.id))
       .filter((row) => !firstIds.has(row.id))
@@ -343,15 +364,15 @@ describe("saveActualPayments", () => {
       expect.arrayContaining([
         [
           "DELETE",
-          "Removed actual payment EFT · USD 1,234,567.80 from instalment 1 for Charvi",
-          { method: "EFT", currency: "USD", amount: "1234567.80" },
+          "Removed actual payment Wire · USD 1,234,567.80 from instalment 1 for Charvi",
+          { method: "Wire", currency: "USD", amount: "1234567.80" },
           null,
         ],
         [
           "UPDATE",
-          "Changed actual payment on instalment 1 for Charvi from EFT · INR 50,000.00 to EFT · EUR 600.00",
-          { method: "EFT", currency: "INR", amount: "50000.00" },
-          { method: "EFT", currency: "EUR", amount: "600.00" },
+          "Changed actual payment on instalment 1 for Charvi from Bank transfer · INR 50,000.00 to SEPA · EUR 600.00",
+          { method: "Bank transfer", currency: "INR", amount: "50000.00" },
+          { method: "SEPA", currency: "EUR", amount: "600.00" },
         ],
       ]),
     );
@@ -359,38 +380,38 @@ describe("saveActualPayments", () => {
     // Swapping two kept entries is one "Reordered" row.
     const [eur] = await entriesOf(first.id);
     const [, usd] = await saveActualPayments(staff, first.id, {
-      entries: [{ id: eur.id, method: "EFT", currency: "EUR", amount: "600" }, { method: "EFT", currency: "USD", amount: "1" }],
+      entries: [{ id: eur.id, method: "SEPA", currency: "EUR", amount: "600" }, { method: "Wire", currency: "USD", amount: "1" }],
     });
     const countBefore = (await apAudit(first.id)).length;
     await saveActualPayments(staff, first.id, {
-      entries: [{ id: usd.id, method: "EFT", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
+      entries: [{ id: usd.id, method: "Wire", currency: "USD", amount: "1" }, { id: eur.id, method: "SEPA", currency: "EUR", amount: "600" }],
     });
     const afterSwap = await apAudit(first.id);
     expect(afterSwap).toHaveLength(countBefore + 1);
     expect(afterSwap.find((row) => row.summary.startsWith("Reordered"))).toMatchObject({
       action: "UPDATE",
       summary: "Reordered actual payments on instalment 1 for Charvi",
-      before: { order: ["EFT · EUR 600.00", "EFT · USD 1.00"] },
-      after: { order: ["EFT · USD 1.00", "EFT · EUR 600.00"] },
+      before: { order: ["SEPA · EUR 600.00", "Wire · USD 1.00"] },
+      after: { order: ["Wire · USD 1.00", "SEPA · EUR 600.00"] },
     });
 
     // Changing only the method is a change, audited with the method before and after.
     const methodBefore = (await apAudit(first.id)).length;
     await expect(
       saveActualPayments(staff, first.id, {
-        entries: [{ id: usd.id, method: "MIG USA", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
+        entries: [{ id: usd.id, method: "MIG USA", currency: "USD", amount: "1" }, { id: eur.id, method: "SEPA", currency: "EUR", amount: "600" }],
       }),
     ).rejects.toThrow("Actual payment 1: choose an account from the list"); // not in the list yet
     await prisma.paymentMethod.create({ data: { name: "MIG USA", currency: "USD", sortOrder: 80 } });
     await saveActualPayments(staff, first.id, {
-      entries: [{ id: usd.id, method: "mig usa", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
+      entries: [{ id: usd.id, method: "mig usa", currency: "USD", amount: "1" }, { id: eur.id, method: "SEPA", currency: "EUR", amount: "600" }],
     });
     const methodRows = (await apAudit(first.id)).slice(methodBefore);
     expect(methodRows.map((row) => [row.action, row.summary, row.before, row.after])).toEqual([
       [
         "UPDATE",
-        "Changed actual payment on instalment 1 for Charvi from EFT · USD 1.00 to MIG USA · USD 1.00",
-        { method: "EFT", currency: "USD", amount: "1.00" },
+        "Changed actual payment on instalment 1 for Charvi from Wire · USD 1.00 to MIG USA · USD 1.00",
+        { method: "Wire", currency: "USD", amount: "1.00" },
         { method: "MIG USA", currency: "USD", amount: "1.00" },
       ],
     ]);
@@ -398,70 +419,86 @@ describe("saveActualPayments", () => {
 
   it("allows several entries in the same or different currencies, up to 20", async () => {
     const { staff, first } = await setup("many");
-    const twenty = Array.from({ length: 20 }, (_, index) => ({ method: "EFT", currency: index % 2 ? "INR" : "USD", amount: `${index + 1}` }));
-    expect(await saveActualPayments(staff, first.id, { entries: twenty })).toHaveLength(20);
+    const twenty = Array.from({ length: 20 }, (_, index) => ({
+      method: index % 2 ? "Bank transfer" : "Wire",
+      currency: index % 2 ? "INR" : "USD",
+      amount: `${index + 1}`,
+    }));
+    const saved = await saveActualPayments(staff, first.id, { entries: twenty });
+    expect(saved).toHaveLength(20);
+    expect(new Set(saved.map((row) => row.currency))).toEqual(new Set(["INR", "USD"]));
     await expect(
-      saveActualPayments(staff, first.id, { entries: [...twenty, { method: "EFT", currency: "USD", amount: "1" }] }),
+      saveActualPayments(staff, first.id, { entries: [...twenty, { method: "Wire", currency: "USD", amount: "1" }] }),
     ).rejects.toThrow(/at most 20/);
     expect(await entriesOf(first.id)).toHaveLength(20);
   });
 
   it("rejects bad amounts and currencies outside the list, saving nothing", async () => {
     const { staff, first } = await setup("bad");
-    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "0" }] })).rejects.toThrow(
-      /^Actual payment 1:/,
-    );
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "5" }, { method: "EFT", currency: "INR", amount: "1.999" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ method: "Bank transfer", currency: "INR", amount: "0" }] }),
+    ).rejects.toThrow(/^Actual payment 1:/);
+    await expect(
+      saveActualPayments(staff, first.id, {
+        entries: [{ method: "Bank transfer", currency: "INR", amount: "5" }, { method: "Bank transfer", currency: "INR", amount: "1.999" }],
+      }),
     ).rejects.toThrow(/^Actual payment 2:/);
-    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "JPY", amount: "5" }] })).rejects.toThrow(
+    // A currency is only chosen on an account that has none; there it must be from the list.
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: NO_CURRENCY, currency: "JPY", amount: "5" }] })).rejects.toThrow(
       "Actual payment 1: choose a currency from the list",
     );
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: NO_CURRENCY, currency: "", amount: "5" }] })).rejects.toThrow();
     await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "", amount: "5" }] })).rejects.toThrow();
-    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "" }] })).rejects.toThrow();
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "Bank transfer", currency: "INR", amount: "" }] })).rejects.toThrow();
     await expect(saveActualPayments(staff, first.id, {})).rejects.toThrow();
     await expect(saveActualPayments(staff, "missing", { entries: [] })).rejects.toBeInstanceOf(NotFoundError);
     expect(await entriesOf(first.id)).toHaveLength(0);
     expect(await apAudit(first.id)).toHaveLength(0);
   });
 
-  it("refuses a turned-off currency for new entries but keeps and edits entries already saved with it", async () => {
+  it("on an account without a currency: refuses a turned-off currency for new entries but keeps and edits entries already saved with it", async () => {
     const { staff, first } = await setup("inactive");
     const superAdmin = asActor(await makeUser("SUPER_ADMIN", "inactive-super@example.com"));
-    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "GBP", amount: "100" }] });
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: NO_CURRENCY, currency: "GBP", amount: "100" }] });
+    expect(kept.currency).toBe("GBP");
     await updateCurrency(superAdmin, "cur_gbp", { active: false });
 
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "100" }, { method: "EFT", currency: "GBP", amount: "5" }] }),
+      saveActualPayments(staff, first.id, {
+        entries: [
+          { id: kept.id, method: NO_CURRENCY, currency: "GBP", amount: "100" },
+          { method: NO_CURRENCY, currency: "GBP", amount: "5" },
+        ],
+      }),
     ).rejects.toThrow("Actual payment 2: choose a currency from the list");
 
-    const edited = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "150" }] });
-    expect(edited).toEqual([{ id: kept.id, method: "EFT", currency: "GBP", amount: "150.00" }]);
+    const edited = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: NO_CURRENCY, currency: "GBP", amount: "150" }] });
+    expect(edited).toEqual([{ id: kept.id, method: NO_CURRENCY, currency: "GBP", amount: "150.00" }]);
 
     // Switching it to an active currency works; switching back to GBP then does not.
-    const switched = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "EUR", amount: "150" }] });
+    const switched = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: NO_CURRENCY, currency: "EUR", amount: "150" }] });
     expect(switched[0].currency).toBe("EUR");
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "150" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: NO_CURRENCY, currency: "GBP", amount: "150" }] }),
     ).rejects.toThrow("Actual payment 1: choose a currency from the list");
   });
 
   it("rejects an id from another instalment, an unknown id, or the same id twice", async () => {
     const { staff, first, second } = await setup("ids");
-    const [other] = await saveActualPayments(staff, second.id, { entries: [{ method: "EFT", currency: "USD", amount: "1" }] });
-    const [mine] = await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "USD", amount: "2" }] });
+    const [other] = await saveActualPayments(staff, second.id, { entries: [{ method: "Wire", currency: "USD", amount: "1" }] });
+    const [mine] = await saveActualPayments(staff, first.id, { entries: [{ method: "Wire", currency: "USD", amount: "2" }] });
     for (const entries of [
-      [{ id: other.id, method: "EFT", currency: "USD", amount: "1" }],
+      [{ id: other.id, method: "Wire", currency: "USD", amount: "1" }],
       [{ id: "not-a-real-id", currency: "USD", amount: "1" }],
       [
-        { id: mine.id, method: "EFT", currency: "USD", amount: "2" },
-        { id: mine.id, method: "EFT", currency: "USD", amount: "3" },
+        { id: mine.id, method: "Wire", currency: "USD", amount: "2" },
+        { id: mine.id, method: "Wire", currency: "USD", amount: "3" },
       ],
     ]) {
       await expect(saveActualPayments(staff, first.id, { entries })).rejects.toBeInstanceOf(ValidationError);
     }
-    expect(await saveActualPayments(staff, second.id, { entries: [{ id: other.id, method: "EFT", currency: "USD", amount: "1" }] })).toEqual([
-      { id: other.id, method: "EFT", currency: "USD", amount: "1.00" },
+    expect(await saveActualPayments(staff, second.id, { entries: [{ id: other.id, method: "Wire", currency: "USD", amount: "1" }] })).toEqual([
+      { id: other.id, method: "Wire", currency: "USD", amount: "1.00" },
     ]);
     expect((await entriesOf(first.id)).map((row) => row.id)).toEqual([mine.id]);
   });
@@ -480,7 +517,7 @@ describe("saveActualPayments", () => {
   });
 
   it("is refused when the consultant is archived, the plan is cancelled or closed early, or the instalment is waived", async () => {
-    const entries = [{ method: "EFT", currency: "INR", amount: "10" }];
+    const entries = [{ method: "Bank transfer", currency: "INR", amount: "10" }];
 
     const archived = await setup("arch");
     await setConsultantArchived(archived.admin, archived.consultant.id, true);
@@ -515,16 +552,16 @@ describe("saveActualPayments", () => {
     expect((await call({ entries: [] })).status).toBe(403);
 
     await signInAs(staff);
-    const ok = await call({ entries: [{ method: "EFT", currency: "INR", amount: "50,000" }] });
+    const ok = await call({ entries: [{ method: "Bank transfer", currency: "INR", amount: "50,000" }] });
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { entries: { id: string; method: string | null; currency: string; amount: string }[] };
-    expect(body).toEqual({ entries: [{ id: expect.any(String), method: "EFT", currency: "INR", amount: "50000.00" }] });
+    expect(body).toEqual({ entries: [{ id: expect.any(String), method: "Bank transfer", currency: "INR", amount: "50000.00" }] });
 
     const noMethod = await call({ entries: [{ method: "", currency: "INR", amount: "1" }] });
     expect(noMethod.status).toBe(400);
     expect(await noMethod.json()).toEqual({ error: "Actual payment 1: choose an account from the list" });
 
-    const bad = await call({ entries: [{ method: "EFT", currency: "XYZ", amount: "1" }] });
+    const bad = await call({ entries: [{ method: NO_CURRENCY, currency: "XYZ", amount: "1" }] });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: "Actual payment 1: choose a currency from the list" });
     const malformed = await saveRoute(
@@ -587,13 +624,13 @@ describe("reference only", () => {
 
     const saved = await saveActualPayments(staff, first.id, {
       entries: [
-        { method: "EFT", currency: "INR", amount: "60,000" },
-        { method: "EFT", currency: "USD", amount: "999999" },
+        { method: "Bank transfer", currency: "INR", amount: "60,000" },
+        { method: "Wire", currency: "USD", amount: "999999" },
         { method: "EFT", currency: "CAD", amount: "123456.78" },
       ],
     });
     await saveActualPayments(staff, first.id, {
-      entries: [{ id: saved[2].id, method: "EFT", currency: "CAD", amount: "5" }, { id: saved[0].id, method: "EFT", currency: "INR", amount: "60000" }],
+      entries: [{ id: saved[2].id, method: "EFT", currency: "CAD", amount: "5" }, { id: saved[0].id, method: "Bank transfer", currency: "INR", amount: "60000" }],
     });
 
     const after = await snapshot();
@@ -603,7 +640,7 @@ describe("reference only", () => {
     const month = await listMonthInstalments("2026-03");
     const expected = [
       { id: saved[2].id, method: "EFT", currency: "CAD", amount: "5.00" },
-      { id: saved[0].id, method: "EFT", currency: "INR", amount: "60000.00" },
+      { id: saved[0].id, method: "Bank transfer", currency: "INR", amount: "60000.00" },
     ];
     expect(month.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual(expected);
     // Reports and the verification queue show them too (display only; totals checked above).
@@ -626,7 +663,7 @@ describe("reference only", () => {
 
   it("goes with its instalment when the plan is deleted", async () => {
     const { staff, first, plan } = await setup("cascade");
-    await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ method: "Bank transfer", currency: "INR", amount: "1" }] });
     await prisma.paymentPlan.delete({ where: { id: plan.id } });
     expect(await prisma.actualPayment.count()).toBe(0);
   });
@@ -645,7 +682,7 @@ describe("actual payment accounts", () => {
       [[{ method: "   ", currency: "INR", amount: "1" }], "Actual payment 1: choose an account from the list"],
       [
         [
-          { method: "EFT", currency: "INR", amount: "1" },
+          { method: "Bank transfer", currency: "INR", amount: "1" },
           { method: "Bitcoin", currency: "INR", amount: "1" },
         ],
         "Actual payment 2: choose an account from the list",
@@ -669,34 +706,34 @@ describe("actual payment accounts", () => {
   it("refuses a turned-off method for new entries but keeps entries already saved with it", async () => {
     const { staff, first } = await setup("method-off");
     const superAdmin = asActor(await makeUser("SUPER_ADMIN", "method-off-super@example.com"));
-    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "Cheque", currency: "USD", amount: "10" }] });
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "Cheque", currency: "CAD", amount: "10" }] });
     await updatePaymentMethod(superAdmin, "pm_cheque", { active: false });
 
     await expect(
       saveActualPayments(staff, first.id, {
         entries: [
-          { id: kept.id, method: "Cheque", currency: "USD", amount: "10" },
-          { method: "Cheque", currency: "USD", amount: "5" },
+          { id: kept.id, method: "Cheque", currency: "CAD", amount: "10" },
+          { method: "Cheque", currency: "CAD", amount: "5" },
         ],
       }),
     ).rejects.toThrow("Actual payment 2: choose an account from the list");
 
     // Kept as stored while the amount is edited.
-    expect(await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] })).toEqual([
-      { id: kept.id, method: "Cheque", currency: "USD", amount: "12.00" },
+    expect(await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "CAD", amount: "12" }] })).toEqual([
+      { id: kept.id, method: "Cheque", currency: "CAD", amount: "12.00" },
     ]);
     // A different spelling of a turned-off method is not "unchanged".
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "cheque", currency: "USD", amount: "12" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "cheque", currency: "CAD", amount: "12" }] }),
     ).rejects.toThrow("Actual payment 1: choose an account from the list");
     // An entry that has a method cannot be cleared.
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "", currency: "USD", amount: "12" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "", currency: "CAD", amount: "12" }] }),
     ).rejects.toThrow("Actual payment 1: choose an account from the list");
 
     // Switching to an active method works; switching back to the turned-off one does not.
-    const [switched] = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "wire", currency: "USD", amount: "12" }] });
-    expect(switched.method).toBe("Wire");
+    const [switched] = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "wire", currency: "CAD", amount: "12" }] });
+    expect(switched).toMatchObject({ method: "Wire", currency: "USD" });
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] }),
     ).rejects.toThrow("Actual payment 1: choose an account from the list");
@@ -716,36 +753,28 @@ describe("actual payment accounts", () => {
     );
   });
 
-  it("keeps legacy entries without a method, and lets them be given one", async () => {
+  it("requires an account on legacy entries saved without one before they can be saved again", async () => {
     const { staff, first } = await setup("method-legacy");
     const legacy = await prisma.actualPayment.create({ data: { instalmentId: first.id, currency: "INR", amount: "500" } });
     const [listed] = (await actualPaymentsFor([first.id])).get(first.id)!;
     expect(listed).toEqual({ id: legacy.id, method: null, currency: "INR", amount: "500.00" });
 
-    // Saved unchanged (null, blank or missing method) alongside a new entry: no audit row for it.
+    // Saving it without an account (null, blank or missing) is refused and changes nothing.
     for (const method of [null, "", undefined]) {
-      const saved = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method, currency: "INR", amount: "500" }] });
-      expect(saved).toEqual([{ id: legacy.id, method: null, currency: "INR", amount: "500.00" }]);
+      await expect(
+        saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method, currency: "INR", amount: "500" }] }),
+      ).rejects.toThrow("Actual payment 1: choose an account from the list");
     }
     expect(await apAudit(first.id)).toHaveLength(0);
 
-    // Editing its amount keeps it without a method; the summary leaves the method out.
-    await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: null, currency: "INR", amount: "600" }] });
-    const [edit] = await apAudit(first.id);
-    expect(edit).toMatchObject({
-      summary: "Changed actual payment on instalment 1 for Charvi from INR 500.00 to INR 600.00",
-      before: { method: null, currency: "INR", amount: "500.00" },
-      after: { method: null, currency: "INR", amount: "600.00" },
-    });
-
-    // Giving it a method must use the list.
+    // Giving it an account must use the list.
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "Venmo", currency: "INR", amount: "600" }] }),
     ).rejects.toThrow("Actual payment 1: choose an account from the list");
-    const [given] = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "EFT", currency: "INR", amount: "600" }] });
-    expect(given.method).toBe("EFT");
+    const [given] = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "Bank transfer", currency: "INR", amount: "600" }] });
+    expect(given).toMatchObject({ method: "Bank transfer", currency: "INR" });
     expect((await apAudit(first.id)).at(-1)?.summary).toBe(
-      "Changed actual payment on instalment 1 for Charvi from INR 600.00 to EFT · INR 600.00",
+      "Changed actual payment on instalment 1 for Charvi from INR 500.00 to Bank transfer · INR 600.00",
     );
   });
 
@@ -792,7 +821,7 @@ describe("actual payment accounts", () => {
     const usage = async () => Object.fromEntries((await listPaymentMethods(superAdmin)).map((row) => [row.name, row.usageCount]));
 
     // Only an entry uses Cash.
-    await saveActualPayments(staff, first.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ method: "Cash", currency: "USD", amount: "1" }] });
     expect((await usage()).Cash).toBe(1);
     await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This account is used by 1 payment. Turn it off instead.");
 
@@ -800,11 +829,11 @@ describe("actual payment accounts", () => {
     await recordPayment(staff, first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "Cash" });
     await saveActualPayments(staff, first.id, {
       entries: [
-        { id: (await entriesOf(first.id))[0].id, method: "Cash", currency: "INR", amount: "1" },
+        { id: (await entriesOf(first.id))[0].id, method: "Cash", currency: "USD", amount: "1" },
         { method: "Cash", currency: "USD", amount: "2" },
       ],
     });
-    await saveActualPayments(staff, second.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, second.id, { entries: [{ method: "Cash", currency: "USD", amount: "1" }] });
     expect((await usage()).Cash).toBe(2);
     await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This account is used by 2 payments. Turn it off instead.");
     expect((await updatePaymentMethod(superAdmin, "pm_cash", { active: false })).usageCount).toBe(2);
@@ -816,11 +845,123 @@ describe("actual payment accounts", () => {
     expect(await prisma.actualPayment.count({ where: { method: "Cash" } })).toBe(3);
 
     // Once nothing uses a method it can be deleted.
-    await saveActualPayments(staff, second.id, { entries: [{ method: "Other", currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, second.id, { entries: [{ method: "Other", currency: "USD", amount: "1" }] });
     await saveActualPayments(staff, second.id, { entries: [] });
     expect((await usage()).Other).toBe(0);
     await deletePaymentMethod(superAdmin, "pm_other");
     expect(await prisma.paymentMethod.count({ where: { id: "pm_other" } })).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Each entry's currency comes from its account
+// ---------------------------------------------------------------------------
+
+describe("actual payment currency comes from the account", () => {
+  it("stores the account's currency whatever currency the client sends", async () => {
+    const { staff, first } = await setup("acct-cur");
+    const added = await saveActualPayments(staff, first.id, {
+      entries: [
+        { method: "EFT", currency: "INR", amount: "10" },
+        { method: "wire", currency: "eur", amount: "20" },
+        { method: "Bank transfer", currency: "JPY", amount: "30" }, // not even in the list
+        { method: "SEPA", currency: "GBP", amount: "40" },
+      ],
+    });
+    expect(added.map(({ method, currency }) => [method, currency])).toEqual([
+      ["EFT", "CAD"],
+      ["Wire", "USD"],
+      ["Bank transfer", "INR"],
+      ["SEPA", "EUR"],
+    ]);
+    expect((await entriesOf(first.id)).map((row) => row.currency)).toEqual(["CAD", "USD", "INR", "EUR"]);
+    expect((await apAudit(first.id)).map((row) => row.summary)).toContain("Added actual payment EFT · CAD 10.00 to instalment 1 for Charvi");
+
+    // Moving a saved entry to another account moves it to that account's currency.
+    const [moved] = await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, method: "Bank transfer", currency: "CAD", amount: "10" }] });
+    expect(moved).toEqual({ id: added[0].id, method: "Bank transfer", currency: "INR", amount: "10.00" });
+    expect((await apAudit(first.id)).at(-1)?.summary).toBe(
+      "Changed actual payment on instalment 1 for Charvi from EFT · CAD 10.00 to Bank transfer · INR 10.00",
+    );
+
+    // A saved entry on an active account follows the account's current currency.
+    await prisma.paymentMethod.update({ where: { id: "pm_bank_transfer" }, data: { currency: "GBP" } });
+    const [resaved] = await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, method: "Bank transfer", currency: "INR", amount: "10" }] });
+    expect(resaved.currency).toBe("GBP");
+  });
+
+  it("keeps the saved currency on an entry whose own account is no longer configured, even a turned-off currency", async () => {
+    const { staff, first } = await setup("acct-kept");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "acct-kept-super@example.com"));
+    const [gbp, cad] = await saveActualPayments(staff, first.id, {
+      entries: [
+        { method: "UK transfer", currency: "GBP", amount: "100" },
+        { method: "Interac", currency: "CAD", amount: "10" },
+      ],
+    });
+    // UK transfer and its currency are turned off; Interac is renamed and moved to USD.
+    await updatePaymentMethod(superAdmin, "pm_uk", { active: false });
+    await updateCurrency(superAdmin, "cur_gbp", { active: false });
+    await updatePaymentMethod(superAdmin, "pm_interac", { name: "Interac e-Transfer", currency: "USD" });
+
+    const kept = await saveActualPayments(staff, first.id, {
+      entries: [
+        { id: gbp.id, method: "UK transfer", currency: "GBP", amount: "101" },
+        { id: cad.id, method: "Interac", currency: "CAD", amount: "11" },
+      ],
+    });
+    expect(kept).toEqual([
+      { id: gbp.id, method: "UK transfer", currency: "GBP", amount: "101.00" },
+      { id: cad.id, method: "Interac", currency: "CAD", amount: "11.00" },
+    ]);
+
+    // Other turned-off currencies are still refused for those entries.
+    await updateCurrency(superAdmin, "cur_eur", { active: false });
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: cad.id, method: "Interac", currency: "EUR", amount: "11" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a currency from the list");
+    // A new entry cannot use the turned-off account at all.
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ method: "UK transfer", currency: "GBP", amount: "1" }] }),
+    ).rejects.toThrow("Actual payment 1: choose an account from the list");
+    expect((await entriesOf(first.id)).map((row) => [row.method, row.currency])).toEqual([
+      ["UK transfer", "GBP"],
+      ["Interac", "CAD"],
+    ]);
+  });
+
+  it("rejects an inactive or unknown currency only on an account without a currency, unless the entry was saved with it", async () => {
+    const { staff, first, second } = await setup("acct-none");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "acct-none-super@example.com"));
+    const [saved] = await saveActualPayments(staff, first.id, { entries: [{ method: NO_CURRENCY, currency: "INR", amount: "5" }] });
+    expect(saved.currency).toBe("INR");
+    await updateCurrency(superAdmin, "cur_inr", { active: false });
+
+    // Accounts with a currency: the sent currency is ignored, so it is never refused.
+    const withCurrency = await saveActualPayments(staff, second.id, {
+      entries: [
+        { method: "EFT", currency: "INR", amount: "1" }, // turned off
+        { method: "EFT", currency: "XYZ", amount: "1" }, // unknown
+      ],
+    });
+    expect(withCurrency.map((row) => row.currency)).toEqual(["CAD", "CAD"]);
+
+    // The account without a currency: only active currencies, or the entry's own saved one.
+    for (const currency of ["XYZ", "INR"]) {
+      await expect(
+        saveActualPayments(staff, first.id, { entries: [{ id: saved.id, method: NO_CURRENCY, currency: "INR", amount: "5" }, { method: NO_CURRENCY, currency, amount: "1" }] }),
+      ).rejects.toThrow("Actual payment 2: choose a currency from the list");
+    }
+    const ok = await saveActualPayments(staff, first.id, {
+      entries: [
+        { id: saved.id, method: NO_CURRENCY, currency: "INR", amount: "6" },
+        { method: NO_CURRENCY, currency: "usd", amount: "1" },
+      ],
+    });
+    expect(ok.map(({ method, currency, amount }) => [method, currency, amount])).toEqual([
+      [NO_CURRENCY, "INR", "6.00"],
+      [NO_CURRENCY, "USD", "1.00"],
+    ]);
   });
 });
 
@@ -907,17 +1048,18 @@ describe("exports show the entries in one appended column", () => {
     const ctx = await setup(prefix);
     await recordPayment(ctx.staff, ctx.first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "EFT" });
     await prisma.paymentMethod.create({ data: { name: "MIG USA", currency: "USD", sortOrder: 80 } });
-    const legacy = await prisma.actualPayment.create({ data: { instalmentId: ctx.first.id, currency: "INR", amount: "500" } });
     await saveActualPayments(ctx.staff, ctx.first.id, {
       entries: [
         { method: "MIG USA", currency: "USD", amount: "1000" },
-        { id: legacy.id, method: null, currency: "INR", amount: "500" },
-        { method: "Wire", currency: "CAD", amount: "12,345.6" },
+        { method: "Interac", currency: "CAD", amount: "12,345.6" },
       ],
     });
+    // A legacy entry saved before entries had an account sits between them (exports still show it).
+    await prisma.actualPayment.updateMany({ where: { instalmentId: ctx.first.id, method: "Interac" }, data: { position: 2 } });
+    await prisma.actualPayment.create({ data: { instalmentId: ctx.first.id, currency: "INR", amount: "500", position: 1 } });
     return ctx;
   }
-  const TEXT = "MIG USA USD 1000.00; INR 500.00; Wire CAD 12345.60";
+  const TEXT = "MIG USA USD 1000.00; INR 500.00; Interac CAD 12345.60";
 
   it("CSV: every existing column in place, Actual payments last, totals unchanged", async () => {
     await withEntries("csv");

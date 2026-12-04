@@ -171,6 +171,12 @@ export async function listPaymentMethods(actor: ActorInput): Promise<PaymentMeth
  * Active method names keyed by lowercase name, for checking many values at once (actual
  * payment entries). Same matching as resolvePaymentMethod: case-insensitive, canonical value.
  */
+/** Active accounts by lower-cased name, with their canonical name and currency. */
+export async function activeAccountsByLowerName(db: Db = prisma): Promise<Map<string, { name: string; currency: string | null }>> {
+  const rows = await db.paymentMethod.findMany({ where: { active: true }, select: { name: true, currency: true } });
+  return new Map(rows.map((row) => [row.name.toLowerCase(), { name: row.name, currency: row.currency }]));
+}
+
 export async function activePaymentMethodsByLowerName(db: Db = prisma): Promise<Map<string, string>> {
   const rows = await db.paymentMethod.findMany({ where: { active: true }, select: { name: true } });
   return new Map(rows.map((row) => [row.name.toLowerCase(), row.name]));

@@ -58,12 +58,9 @@ function isBlank(draft: ActualPaymentDraft) {
   return !draft.method && !draft.currency && !draft.amount.trim();
 }
 
-/**
- * The entry still needs a method: every new entry does, and so does a saved one whose method was
- * cleared. Only an entry saved before entries had a method may stay without one.
- */
+/** Account, Currency and Amount are all required on every entry (older entries included). */
 function needsMethod(draft: ActualPaymentDraft) {
-  return !draft.method && (!draft.id || !!draft.savedMethod);
+  return !draft.method;
 }
 
 /** Editable rows from the saved entries (amounts shown grouped: "50,000.00"). */
@@ -113,7 +110,7 @@ export function draftsError(drafts: ActualPaymentDraft[]): string | null {
   if (filled.length > MAX_ACTUAL_PAYMENTS) return `Add up to ${MAX_ACTUAL_PAYMENTS} actual payments.`;
   for (const draft of filled) {
     if (needsMethod(draft)) return "Choose an account for each actual payment.";
-    if (!draft.currency) return "Choose a currency for each actual payment.";
+    if (!draft.currency) return `The account "${draft.method}" has no currency. Set one on the Accounts page.`;
     if (!draft.amount.trim()) return `Enter the paid amount for the ${draft.currency} actual payment.`;
     const problem = actualAmountProblem(draft.amount);
     if (problem) return `The ${draft.currency} actual payment amount ${problem}.`;
@@ -136,7 +133,6 @@ export function ActualPaymentsEditor({
   onChange,
   methods,
   accountCurrencies,
-  currencies,
   disabled = false,
   idPrefix,
   labelFor,
@@ -149,6 +145,7 @@ export function ActualPaymentsEditor({
   methods: string[];
   /** Account name → its currency code: picking an account fills in an empty Currency with it. */
   accountCurrencies?: Record<string, string>;
+  /** Active currencies (kept for callers; the Currency field shows the account's currency). */
   currencies: CurrencyChoice[];
   disabled?: boolean;
   /**
@@ -180,7 +177,6 @@ export function ActualPaymentsEditor({
 
   const suffix = labelFor ? ` for ${labelFor}` : "";
   const full = value.length >= MAX_ACTUAL_PAYMENTS;
-  const active = new Set(currencies.map((currency) => currency.code));
   const activeMethods = new Set(methods);
 
   function update(index: number, patch: Partial<ActualPaymentDraft>) {
@@ -191,11 +187,14 @@ export function ActualPaymentsEditor({
     onChange(value.map((draft, item) => (item === index ? { ...draft, ...patch } : draft)));
   }
 
-  /** Choosing an account also fills in the row's Currency with the account's, but only while it is empty. */
+  /**
+   * Choosing an account sets the row's Currency to the account's currency (the Currency field is
+   * read-only). An entry's own saved account that is no longer configured keeps its saved currency.
+   */
   function chooseAccount(index: number, draft: ActualPaymentDraft, method: string) {
     const accountCurrency = method ? accountCurrencies?.[method] : undefined;
-    const prefill = !draft.currency && accountCurrency && active.has(accountCurrency) ? { currency: accountCurrency } : {};
-    update(index, { method, ...prefill });
+    const currency = accountCurrency ?? (method && method === draft.savedMethod ? (draft.savedCurrency ?? "") : "");
+    update(index, { method, currency });
   }
 
   function add() {
@@ -215,12 +214,9 @@ export function ActualPaymentsEditor({
     <div data-slot="actual-payments-editor" className={cn("grid gap-2 max-sm:gap-3", className)}>
       {rows.map((draft, index) => {
         const n = index + 1;
-        // Turned-off accounts and currencies stay selectable for the entry that already uses them.
+        // A turned-off account stays selectable for the entry that already uses it.
         const extraMethods = [draft.savedMethod, draft.method].filter(
           (name, item, list): name is string => !!name && !activeMethods.has(name) && list.indexOf(name) === item,
-        );
-        const extra = [draft.savedCurrency, draft.currency].filter(
-          (code, item, list): code is string => !!code && !active.has(code) && list.indexOf(code) === item,
         );
         const started = !!draft.currency || !!draft.amount.trim();
         // One line: [Account] [Currency] [Amount] [×]. Phones (no room for all four at 16px text) wrap
@@ -254,28 +250,18 @@ export function ActualPaymentsEditor({
                 </option>
               ))}
             </NativeSelect>
-            <NativeSelect
+            {/* Read-only: the currency comes from the chosen account. */}
+            <Input
               id={`${idPrefix}-currency-${n}`}
               aria-label={`Actual payment ${n} currency${suffix}`}
               value={draft.currency}
-              disabled={disabled}
+              placeholder="Currency"
+              readOnly
+              tabIndex={-1}
+              title={draft.currency ? `${draft.currency} (from the account)` : "Set by the account"}
               aria-invalid={showErrors && !draft.currency && (!!draft.method || !!draft.amount.trim()) ? true : undefined}
-              onChange={(event) => update(index, { currency: event.target.value })}
-              className="w-full"
-              selectClassName="w-full"
-            >
-              <option value="">Currency</option>
-              {currencies.map((currency) => (
-                <option key={currency.code} value={currency.code} title={currency.name}>
-                  {currency.code}
-                </option>
-              ))}
-              {extra.map((code) => (
-                <option key={code} value={code}>
-                  {code} (off)
-                </option>
-              ))}
-            </NativeSelect>
+              className="w-full cursor-default bg-muted text-foreground tabular focus-visible:ring-0"
+            />
             <Input
               id={`${idPrefix}-amount-${n}`}
               inputMode="decimal"

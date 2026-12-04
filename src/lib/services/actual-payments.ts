@@ -7,7 +7,7 @@ import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { toActualPaymentView, type ActualPaymentView } from "@/lib/serialize";
 import { activeCurrencyCodes } from "@/lib/services/currencies";
-import { activePaymentMethodsByLowerName } from "@/lib/services/payment-methods";
+import { activeAccountsByLowerName } from "@/lib/services/payment-methods";
 import { afterWrite } from "@/lib/google/sync";
 
 // Actual payment entries: what was actually paid for an instalment (an account, any
@@ -113,7 +113,7 @@ export async function saveActualPayments(
     }
 
     const existing = new Map(instalment.actualPayments.map((row) => [row.id, row]));
-    const [active, activeMethods] = await Promise.all([activeCurrencyCodes(tx), activePaymentMethodsByLowerName(tx)]);
+    const [active, activeMethods] = await Promise.all([activeCurrencyCodes(tx), activeAccountsByLowerName(tx)]);
     const seen = new Set<string>();
     const planned = data.entries.map((entry, index) => {
       const row = entry.id ? existing.get(entry.id) : undefined;
@@ -123,23 +123,27 @@ export async function saveActualPayments(
         }
         seen.add(entry.id);
       }
-      // An active currency, or the code this same entry was saved with (even if since turned off).
-      if (!active.has(entry.currency) && row?.currency !== entry.currency) {
-        throw new ValidationError(`Actual payment ${index + 1}: choose a currency from the list`);
-      }
-      // The account this same entry was saved with, unchanged (even if since turned off,
-      // renamed or deleted, or none on an entry saved before entries had an account);
-      // otherwise an active account, matched case-insensitively and stored with its canonical
-      // spelling. A new entry always needs an active account.
-      let method: string | null;
-      if (row && entry.method === row.method) {
+      // Every entry needs an account: an active account (matched case-insensitively, stored with
+      // its canonical spelling), or the one this same entry was saved with, unchanged, if that
+      // account has since been turned off, renamed or deleted. An older entry saved without an
+      // account must be given one before it can be saved again.
+      const match = entry.method ? activeMethods.get(entry.method.toLowerCase()) : undefined;
+      let method: string;
+      let currency = entry.currency;
+      if (match) {
+        method = match.name;
+        // The currency is not chosen: it is the account's.
+        if (match.currency) currency = match.currency;
+      } else if (row && entry.method && entry.method === row.method) {
         method = row.method;
       } else {
-        const match = entry.method ? activeMethods.get(entry.method.toLowerCase()) : undefined;
-        if (!match) throw new ValidationError(`Actual payment ${index + 1}: ${METHOD_HELP}`);
-        method = match;
+        throw new ValidationError(`Actual payment ${index + 1}: ${METHOD_HELP}`);
       }
-      return { row, method, currency: entry.currency, amount: amounts[index], position: index };
+      // The account's currency, an active currency, or the code this same entry was saved with.
+      if (!match?.currency && !active.has(currency) && row?.currency !== currency) {
+        throw new ValidationError(`Actual payment ${index + 1}: choose a currency from the list`);
+      }
+      return { row, method, currency, amount: amounts[index], position: index };
     });
 
     const where = `instalment ${instalment.sequence} for ${instalment.plan.consultant.name}`;
