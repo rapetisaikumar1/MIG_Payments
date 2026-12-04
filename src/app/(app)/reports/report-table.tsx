@@ -45,6 +45,15 @@ function Verification({ row }: { row: ReportRow }) {
   );
 }
 
+/**
+ * How it was paid: the actual payment entries' methods (each once, in entry order), or the legacy
+ * instalment-level method when no entry has one. Null when neither is set.
+ */
+function paymentMethods(row: Pick<ReportRow, "actualPayments" | "method">) {
+  const methods = [...new Set(row.actualPayments.map((entry) => entry.method).filter(Boolean))];
+  return methods.length ? methods.join(", ") : row.method || null;
+}
+
 function Muted({ children }: { children: React.ReactNode }) {
   return <div className="text-xs text-muted-foreground">{children}</div>;
 }
@@ -73,7 +82,7 @@ export function ReportTable({ view, basis, rows }: { view: View; basis: Basis; r
           const meta = [
             `${receivedDate && !fallback ? "Received" : "Due"} ${formatDisplayDate(date)}`,
             view === "missed" ? `${dayCount(daysOverdue(row.dueDate, today))} overdue` : null,
-            view !== "missed" && row.method ? row.method : null,
+            view !== "missed" ? paymentMethods(row) : null,
           ].filter(Boolean);
           return (
             <li key={row.instalmentId} className="grid grid-cols-1 gap-1.5 px-4 py-3 text-[13px]">
@@ -153,7 +162,15 @@ export function ReportTable({ view, basis, rows }: { view: View; basis: Basis; r
                     <TableCell className="text-right tabular">
                       <PrimaryAmount view={view} row={row} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{row.method || <Dash />}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {paymentMethods(row) ? (
+                        <span className="block max-w-48 truncate" title={paymentMethods(row) ?? undefined}>
+                          {paymentMethods(row)}
+                        </span>
+                      ) : (
+                        <Dash />
+                      )}
+                    </TableCell>
                   </>
                 ) : view === "missed" ? (
                   <>

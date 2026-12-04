@@ -1,6 +1,7 @@
 /**
  * Pure helpers for "actual payment" entries: what was really paid against an instalment, in any
- * currency (e.g. INR 50,000.00 + CAD 300.00 against a USD 1,000.00 instalment).
+ * currency and by which method (e.g. INR 50,000.00 by bank transfer + CAD 300.00 in cash against a
+ * USD 1,000.00 instalment).
  *
  * These entries are reference only. Nothing here sums, converts or compares them with the
  * instalment amount, and nothing else in the app may count them in a total or a status.
@@ -10,8 +11,11 @@
 /** An active currency the user can pick ({ code: "INR", name: "Indian rupee" }). */
 export type CurrencyChoice = { code: string; name: string };
 
-/** A saved entry as the server returns it: amount has two decimals and no grouping ("50000.00"). */
-export type SavedActualPayment = { id: string; currency: string; amount: string };
+/**
+ * A saved entry as the server returns it: amount has two decimals and no grouping ("50000.00").
+ * `method` is the payment method name; null on entries saved before entries had a method.
+ */
+export type SavedActualPayment = { id: string; method: string | null; currency: string; amount: string };
 
 /** Most entries one instalment can hold (the server enforces the same limit). */
 export const MAX_ACTUAL_PAYMENTS = 20;
@@ -65,6 +69,15 @@ export function groupActualAmount(amount: string): string {
 /** One entry the app's Money way: "INR 50,000.00". Each entry stands alone; never combine them. */
 export function formatActualPayment(entry: { currency: string; amount: string }): string {
   return `${entry.currency} ${groupActualAmount(entry.amount)}`;
+}
+
+/**
+ * One entry with its method, for tooltips and plain text: "INR 50,000.00 · Bank transfer"
+ * (just the amount when the entry has no method).
+ */
+export function formatActualPaymentWithMethod(entry: { currency: string; amount: string; method?: string | null }): string {
+  const amount = formatActualPayment(entry);
+  return entry.method ? `${amount} · ${entry.method}` : amount;
 }
 
 /** Saved entries on one line ("INR 50,000.00 · CAD 300.00"), or null when there are none. */

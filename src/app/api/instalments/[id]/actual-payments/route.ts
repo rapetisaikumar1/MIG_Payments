@@ -4,9 +4,11 @@ import { saveActualPayments } from "@/lib/services/actual-payments";
 
 type Context = { params: Promise<{ id: string }> };
 
-// PUT /api/instalments/:id/actual-payments { entries: [{ id?, currency, amount }] }
-//   -> { entries: ActualPaymentView[] }
-// Replaces the instalment's whole list of reference-only actual payment entries.
+// PUT /api/instalments/:id/actual-payments { entries: [{ id?, method, currency, amount }] }
+//   -> { entries: ActualPaymentView[] }   (ActualPaymentView = { id, method, currency, amount })
+// Replaces the instalment's whole list of reference-only actual payment entries. A new entry
+// needs an active payment method; an existing one may keep the method it was saved with.
+// Never changes the instalment itself.
 export async function PUT(request: Request, context: Context) {
   try {
     const { id } = await context.params;

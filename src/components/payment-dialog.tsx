@@ -15,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/form-field";
 import {
@@ -46,7 +45,7 @@ export function PaymentDialog({
   currency: Currency;
   consultantName: string;
   today: string;
-  /** Active payment method names, in display order. */
+  /** Active payment method names, in display order (for the actual payment entries). */
   methods: string[];
   /** Active currencies for the actual payment entries. */
   currencies: CurrencyChoice[];
@@ -57,6 +56,7 @@ export function PaymentDialog({
     amountDueCents: number;
     amountReceivedCents: number;
     dateReceived: string | null;
+    /** Legacy instalment-level method and reference: no longer edited, shown read only when set. */
     method: string | null;
     reference: string | null;
     notes: string | null;
@@ -85,8 +85,6 @@ export function PaymentDialog({
   }
   const [amount, setAmount] = useState(saved.amount);
   const [dateReceived, setDateReceived] = useState(saved.dateReceived);
-  const [method, setMethod] = useState(saved.method);
-  const [reference, setReference] = useState(saved.reference);
   const [notes, setNotes] = useState(saved.notes);
   // Actual payment entries follow the same pattern: last saved (from the PUT, then the props), reloaded on open.
   const propActual = instalment.actualPayments;
@@ -131,7 +129,7 @@ export function PaymentDialog({
     // Only the (reference-only) entries changed: leave the payment alone, so no payment audit row
     // or sync is written and a confirmed payment isn't told it is waiting for verification.
     const onlyActual =
-      actualChanged && !markPaid && !files.length && sameValues(saved, { amount, dateReceived, method, reference, notes });
+      actualChanged && !markPaid && !files.length && sameValues(saved, { amount, dateReceived, notes });
     setPending(true);
     setError(null);
     let paymentSaved = false;
@@ -140,8 +138,7 @@ export function PaymentDialog({
         const result = await send<SavedPayment>(`/api/instalments/${instalment.id}`, "PATCH", {
           amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
           dateReceived: markPaid ? dateReceived || today : dateReceived || null,
-          method: method || null,
-          reference: reference || null,
+          // method and reference are left out on purpose: the server keeps whatever is stored.
           notes: notes || null,
           markPaid,
         });
@@ -187,14 +184,21 @@ export function PaymentDialog({
   function openDialog() {
     setAmount(saved.amount);
     setDateReceived(saved.dateReceived);
-    setMethod(saved.method);
-    setReference(saved.reference);
     setNotes(saved.notes);
     setActual(toDrafts(savedActual));
     setFiles([]);
     setError(null);
     setOpen(true);
   }
+
+  // Method and reference used to be recorded on the instalment itself; keep any stored value visible.
+  const legacyRecord =
+    [
+      instalment.method ? `Method ${instalment.method}` : null,
+      instalment.reference ? `Reference ${instalment.reference}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null;
 
   const verificationNote =
     instalment.verificationStatus === "CONFIRMED" || instalment.verificationStatus === "REJECTED"
@@ -238,35 +242,6 @@ export function PaymentDialog({
                   onChange={(event) => setDateReceived(event.target.value)}
                 />
               </FormField>
-              <FormField label="Method" htmlFor={`method-${instalment.id}`}>
-                <NativeSelect
-                  id={`method-${instalment.id}`}
-                  value={method}
-                  onChange={(event) => setMethod(event.target.value)}
-                  className="w-full"
-                  selectClassName="w-full"
-                >
-                  <option value="">Not set</option>
-                  {methods.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                  {/* The saved method was turned off or renamed since: keep it selectable so it still shows and re-saves as is. */}
-                  {saved.method && !methods.includes(saved.method) ? (
-                    <option value={saved.method}>{saved.method} (off)</option>
-                  ) : null}
-                </NativeSelect>
-              </FormField>
-              <FormField label="Reference" htmlFor={`ref-${instalment.id}`}>
-                <Input
-                  id={`ref-${instalment.id}`}
-                  value={reference}
-                  onChange={(event) => setReference(event.target.value)}
-                  maxLength={80}
-                  placeholder="Cheque or transfer reference"
-                />
-              </FormField>
             </div>
             {/* What was really paid, in any currencies. Reference only: never summed, converted or counted. */}
             <div role="group" aria-labelledby={`actual-label-${instalment.id}`} className="grid min-w-0 content-start gap-1.5">
@@ -278,9 +253,15 @@ export function PaymentDialog({
                 idPrefix={`actual-${instalment.id}`}
                 value={actual}
                 onChange={setActual}
+                methods={methods}
                 currencies={currencies}
                 disabled={pending}
               />
+              {legacyRecord ? (
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]" data-slot="legacy-payment-record">
+                  Earlier record: {legacyRecord}
+                </p>
+              ) : null}
             </div>
             <FormField label="Notes" htmlFor={`notes-${instalment.id}`} optional>
               <Textarea id={`notes-${instalment.id}`} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} />
@@ -352,8 +333,6 @@ export function PaymentDialog({
 type SavedPayment = {
   amountReceivedCents: number;
   dateReceived: string | null;
-  method: string | null;
-  reference: string | null;
   notes: string | null;
 };
 
@@ -361,22 +340,18 @@ function formValues(row: SavedPayment) {
   return {
     amount: row.amountReceivedCents ? centsToInput(row.amountReceivedCents) : "",
     dateReceived: row.dateReceived ?? "",
-    method: row.method ?? "",
-    reference: row.reference ?? "",
     notes: row.notes ?? "",
   };
 }
 
 function actualKey(entries: SavedActualPayment[]) {
-  return entries.map((entry) => `${entry.id}:${entry.currency}:${entry.amount}`).join("|");
+  return entries.map((entry) => `${entry.id}:${entry.method ?? ""}:${entry.currency}:${entry.amount}`).join("|");
 }
 
 function sameValues(a: ReturnType<typeof formValues>, b: ReturnType<typeof formValues>) {
   return (
     a.amount === b.amount &&
     a.dateReceived === b.dateReceived &&
-    a.method === b.method &&
-    a.reference === b.reference &&
     a.notes === b.notes
   );
 }

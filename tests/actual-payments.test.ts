@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -13,11 +15,14 @@ import { createConsultant, setConsultantArchived } from "@/lib/services/consulta
 import { closePlanEarly, createPlan, updatePlan } from "@/lib/services/plans";
 import { recordPayment } from "@/lib/services/payments";
 import { verifyPayment } from "@/lib/services/verification";
-import { getConsultant, getOverview, listMonthInstalments, listVerificationQueue, runReport } from "@/lib/queries";
+import { getConsultant, getOverview, listMonthInstalments, listVerificationQueue, reportToCsv, runReport } from "@/lib/queries";
+import { deletePaymentMethod, listPaymentMethods, updatePaymentMethod } from "@/lib/services/payment-methods";
+import { loadMirrorRows } from "@/lib/google/sync";
 import { summarizeMonth } from "@/lib/month-summary";
 import { GET as listRoute, POST as createRoute } from "@/app/api/currencies/route";
 import { PATCH as patchRoute } from "@/app/api/currencies/[id]/route";
 import { PUT as saveRoute } from "@/app/api/instalments/[id]/actual-payments/route";
+import { PATCH as paymentRoute } from "@/app/api/instalments/[id]/route";
 import {
   asActor,
   DEFAULT_CURRENCIES,
@@ -172,8 +177,8 @@ describe("currency list", () => {
   it("counts the entries saved with each code", async () => {
     const actor = asActor(await makeUser("SUPER_ADMIN", "cur-usage@example.com"));
     const { staff, first, second } = await setup("usage");
-    await saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "100" }, { currency: "INR", amount: "200" }] });
-    await saveActualPayments(staff, second.id, { entries: [{ currency: "USD", amount: "5" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "100" }, { method: "EFT", currency: "INR", amount: "200" }] });
+    await saveActualPayments(staff, second.id, { entries: [{ method: "EFT", currency: "USD", amount: "5" }] });
     const usage = Object.fromEntries((await listCurrencies(actor)).map((row) => [row.code, row.usageCount]));
     expect(usage).toEqual({ USD: 1, CAD: 0, INR: 2, EUR: 0, GBP: 0 });
   });
@@ -267,16 +272,18 @@ describe("saveActualPayments", () => {
     const { staff, first } = await setup();
     const added = await saveActualPayments(staff, first.id, {
       entries: [
-        { currency: "inr", amount: "50,000" },
-        { currency: "INR", amount: "25000.5" },
-        { currency: "USD", amount: "300" },
+        { method: "EFT", currency: "inr", amount: "50,000" },
+        { method: "wire", currency: "INR", amount: "25000.5" },
+        { method: "  Cash ", currency: "USD", amount: "300" },
       ],
     });
-    expect(added.map(({ currency, amount }) => ({ currency, amount }))).toEqual([
-      { currency: "INR", amount: "50000.00" },
-      { currency: "INR", amount: "25000.50" },
-      { currency: "USD", amount: "300.00" },
+    // Methods are matched case-insensitively and stored with the list's spelling.
+    expect(added.map(({ method, currency, amount }) => ({ method, currency, amount }))).toEqual([
+      { method: "EFT", currency: "INR", amount: "50000.00" },
+      { method: "Wire", currency: "INR", amount: "25000.50" },
+      { method: "Cash", currency: "USD", amount: "300.00" },
     ]);
+    expect((await entriesOf(first.id)).map((row) => row.method)).toEqual(["EFT", "Wire", "Cash"]);
     const stored = await entriesOf(first.id);
     expect(stored.map((row) => row.position)).toEqual([0, 1, 2]);
     expect(stored.every((row) => row.createdById === staff.id)).toBe(true);
@@ -285,15 +292,15 @@ describe("saveActualPayments", () => {
     const [inr1, inr2, usd] = added;
     const saved = await saveActualPayments(staff, first.id, {
       entries: [
-        { id: usd.id, currency: "USD", amount: "300.00" },
-        { id: inr2.id, currency: "INR", amount: "26,000" },
-        { currency: "EUR", amount: "10" },
+        { id: usd.id, method: "Cash", currency: "USD", amount: "300.00" },
+        { id: inr2.id, method: "Interac", currency: "INR", amount: "26,000" },
+        { method: "EFT", currency: "EUR", amount: "10" },
       ],
     });
     expect(saved).toEqual([
-      { id: usd.id, currency: "USD", amount: "300.00" },
-      { id: inr2.id, currency: "INR", amount: "26000.00" },
-      { id: expect.any(String), currency: "EUR", amount: "10.00" },
+      { id: usd.id, method: "Cash", currency: "USD", amount: "300.00" },
+      { id: inr2.id, method: "Interac", currency: "INR", amount: "26000.00" },
+      { id: expect.any(String), method: "EFT", currency: "EUR", amount: "10.00" },
     ]);
     expect(await prisma.actualPayment.findUnique({ where: { id: inr1.id } })).toBeNull();
     expect((await entriesOf(first.id)).map((row) => row.position)).toEqual([0, 1, 2]);
@@ -306,27 +313,27 @@ describe("saveActualPayments", () => {
   it("writes one readable audit row per added, changed or removed entry, and nothing for a no-op", async () => {
     const { staff, first } = await setup("audit");
     const added = await saveActualPayments(staff, first.id, {
-      entries: [{ currency: "INR", amount: "50000" }, { currency: "USD", amount: "1234567.8" }],
+      entries: [{ method: "EFT", currency: "INR", amount: "50000" }, { method: "EFT", currency: "USD", amount: "1234567.8" }],
     });
     // Rows written in one transaction can share a timestamp, so compare without relying on order.
     const created = await apAudit(first.id);
     expect(created.map((row) => [row.action, row.summary]).sort()).toEqual([
-      ["CREATE", "Added actual payment INR 50,000.00 to instalment 1 for Charvi"],
-      ["CREATE", "Added actual payment USD 1,234,567.80 to instalment 1 for Charvi"],
+      ["CREATE", "Added actual payment EFT · INR 50,000.00 to instalment 1 for Charvi"],
+      ["CREATE", "Added actual payment EFT · USD 1,234,567.80 to instalment 1 for Charvi"],
     ]);
-    expect(created.find((row) => row.summary.includes("INR"))?.after).toEqual({ currency: "INR", amount: "50000.00" });
+    expect(created.find((row) => row.summary.includes("INR"))?.after).toEqual({ method: "EFT", currency: "INR", amount: "50000.00" });
     expect(created.every((row) => row.actorId === staff.id)).toBe(true);
 
     // Same list again (amount spelled differently but equal): nothing written.
     await saveActualPayments(staff, first.id, {
       entries: [
-        { id: added[0].id, currency: "INR", amount: "50,000.00" },
-        { id: added[1].id, currency: "usd", amount: "1234567.80" },
+        { id: added[0].id, method: "EFT", currency: "INR", amount: "50,000.00" },
+        { id: added[1].id, method: "eft", currency: "usd", amount: "1234567.80" },
       ],
     });
     expect(await apAudit(first.id)).toHaveLength(2);
 
-    await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, currency: "EUR", amount: "600" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, method: "EFT", currency: "EUR", amount: "600" }] });
     const firstIds = new Set(created.map((row) => row.id));
     const later = (await apAudit(first.id))
       .filter((row) => !firstIds.has(row.id))
@@ -334,12 +341,17 @@ describe("saveActualPayments", () => {
     expect(later).toHaveLength(2);
     expect(later).toEqual(
       expect.arrayContaining([
-        ["DELETE", "Removed actual payment USD 1,234,567.80 from instalment 1 for Charvi", { currency: "USD", amount: "1234567.80" }, null],
+        [
+          "DELETE",
+          "Removed actual payment EFT · USD 1,234,567.80 from instalment 1 for Charvi",
+          { method: "EFT", currency: "USD", amount: "1234567.80" },
+          null,
+        ],
         [
           "UPDATE",
-          "Changed actual payment on instalment 1 for Charvi from INR 50,000.00 to EUR 600.00",
-          { currency: "INR", amount: "50000.00" },
-          { currency: "EUR", amount: "600.00" },
+          "Changed actual payment on instalment 1 for Charvi from EFT · INR 50,000.00 to EFT · EUR 600.00",
+          { method: "EFT", currency: "INR", amount: "50000.00" },
+          { method: "EFT", currency: "EUR", amount: "600.00" },
         ],
       ]),
     );
@@ -347,45 +359,66 @@ describe("saveActualPayments", () => {
     // Swapping two kept entries is one "Reordered" row.
     const [eur] = await entriesOf(first.id);
     const [, usd] = await saveActualPayments(staff, first.id, {
-      entries: [{ id: eur.id, currency: "EUR", amount: "600" }, { currency: "USD", amount: "1" }],
+      entries: [{ id: eur.id, method: "EFT", currency: "EUR", amount: "600" }, { method: "EFT", currency: "USD", amount: "1" }],
     });
     const countBefore = (await apAudit(first.id)).length;
     await saveActualPayments(staff, first.id, {
-      entries: [{ id: usd.id, currency: "USD", amount: "1" }, { id: eur.id, currency: "EUR", amount: "600" }],
+      entries: [{ id: usd.id, method: "EFT", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
     });
     const afterSwap = await apAudit(first.id);
     expect(afterSwap).toHaveLength(countBefore + 1);
     expect(afterSwap.find((row) => row.summary.startsWith("Reordered"))).toMatchObject({
       action: "UPDATE",
       summary: "Reordered actual payments on instalment 1 for Charvi",
-      before: { order: ["EUR 600.00", "USD 1.00"] },
-      after: { order: ["USD 1.00", "EUR 600.00"] },
+      before: { order: ["EFT · EUR 600.00", "EFT · USD 1.00"] },
+      after: { order: ["EFT · USD 1.00", "EFT · EUR 600.00"] },
     });
+
+    // Changing only the method is a change, audited with the method before and after.
+    const methodBefore = (await apAudit(first.id)).length;
+    await expect(
+      saveActualPayments(staff, first.id, {
+        entries: [{ id: usd.id, method: "MIG USA", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
+      }),
+    ).rejects.toThrow("Actual payment 1: choose a method from the list"); // not in the list yet
+    await prisma.paymentMethod.create({ data: { name: "MIG USA", sortOrder: 80 } });
+    await saveActualPayments(staff, first.id, {
+      entries: [{ id: usd.id, method: "mig usa", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
+    });
+    const methodRows = (await apAudit(first.id)).slice(methodBefore);
+    expect(methodRows.map((row) => [row.action, row.summary, row.before, row.after])).toEqual([
+      [
+        "UPDATE",
+        "Changed actual payment on instalment 1 for Charvi from EFT · USD 1.00 to MIG USA · USD 1.00",
+        { method: "EFT", currency: "USD", amount: "1.00" },
+        { method: "MIG USA", currency: "USD", amount: "1.00" },
+      ],
+    ]);
   });
 
   it("allows several entries in the same or different currencies, up to 20", async () => {
     const { staff, first } = await setup("many");
-    const twenty = Array.from({ length: 20 }, (_, index) => ({ currency: index % 2 ? "INR" : "USD", amount: `${index + 1}` }));
+    const twenty = Array.from({ length: 20 }, (_, index) => ({ method: "EFT", currency: index % 2 ? "INR" : "USD", amount: `${index + 1}` }));
     expect(await saveActualPayments(staff, first.id, { entries: twenty })).toHaveLength(20);
     await expect(
-      saveActualPayments(staff, first.id, { entries: [...twenty, { currency: "USD", amount: "1" }] }),
+      saveActualPayments(staff, first.id, { entries: [...twenty, { method: "EFT", currency: "USD", amount: "1" }] }),
     ).rejects.toThrow(/at most 20/);
     expect(await entriesOf(first.id)).toHaveLength(20);
   });
 
   it("rejects bad amounts and currencies outside the list, saving nothing", async () => {
     const { staff, first } = await setup("bad");
-    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "0" }] })).rejects.toThrow(
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "0" }] })).rejects.toThrow(
       /^Actual payment 1:/,
     );
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "5" }, { currency: "INR", amount: "1.999" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "5" }, { method: "EFT", currency: "INR", amount: "1.999" }] }),
     ).rejects.toThrow(/^Actual payment 2:/);
-    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "JPY", amount: "5" }] })).rejects.toThrow(
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "JPY", amount: "5" }] })).rejects.toThrow(
       "Actual payment 1: choose a currency from the list",
     );
-    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "", amount: "5" }] })).rejects.toThrow();
-    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "" }] })).rejects.toThrow();
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "", amount: "5" }] })).rejects.toThrow();
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "" }] })).rejects.toThrow();
     await expect(saveActualPayments(staff, first.id, {})).rejects.toThrow();
     await expect(saveActualPayments(staff, "missing", { entries: [] })).rejects.toBeInstanceOf(NotFoundError);
     expect(await entriesOf(first.id)).toHaveLength(0);
@@ -395,40 +428,40 @@ describe("saveActualPayments", () => {
   it("refuses a turned-off currency for new entries but keeps and edits entries already saved with it", async () => {
     const { staff, first } = await setup("inactive");
     const superAdmin = asActor(await makeUser("SUPER_ADMIN", "inactive-super@example.com"));
-    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ currency: "GBP", amount: "100" }] });
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "GBP", amount: "100" }] });
     await updateCurrency(superAdmin, "cur_gbp", { active: false });
 
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "100" }, { currency: "GBP", amount: "5" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "100" }, { method: "EFT", currency: "GBP", amount: "5" }] }),
     ).rejects.toThrow("Actual payment 2: choose a currency from the list");
 
-    const edited = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "150" }] });
-    expect(edited).toEqual([{ id: kept.id, currency: "GBP", amount: "150.00" }]);
+    const edited = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "150" }] });
+    expect(edited).toEqual([{ id: kept.id, method: "EFT", currency: "GBP", amount: "150.00" }]);
 
     // Switching it to an active currency works; switching back to GBP then does not.
-    const switched = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "EUR", amount: "150" }] });
+    const switched = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "EUR", amount: "150" }] });
     expect(switched[0].currency).toBe("EUR");
     await expect(
-      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "150" }] }),
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "EFT", currency: "GBP", amount: "150" }] }),
     ).rejects.toThrow("Actual payment 1: choose a currency from the list");
   });
 
   it("rejects an id from another instalment, an unknown id, or the same id twice", async () => {
     const { staff, first, second } = await setup("ids");
-    const [other] = await saveActualPayments(staff, second.id, { entries: [{ currency: "USD", amount: "1" }] });
-    const [mine] = await saveActualPayments(staff, first.id, { entries: [{ currency: "USD", amount: "2" }] });
+    const [other] = await saveActualPayments(staff, second.id, { entries: [{ method: "EFT", currency: "USD", amount: "1" }] });
+    const [mine] = await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "USD", amount: "2" }] });
     for (const entries of [
-      [{ id: other.id, currency: "USD", amount: "1" }],
+      [{ id: other.id, method: "EFT", currency: "USD", amount: "1" }],
       [{ id: "not-a-real-id", currency: "USD", amount: "1" }],
       [
-        { id: mine.id, currency: "USD", amount: "2" },
-        { id: mine.id, currency: "USD", amount: "3" },
+        { id: mine.id, method: "EFT", currency: "USD", amount: "2" },
+        { id: mine.id, method: "EFT", currency: "USD", amount: "3" },
       ],
     ]) {
       await expect(saveActualPayments(staff, first.id, { entries })).rejects.toBeInstanceOf(ValidationError);
     }
-    expect(await saveActualPayments(staff, second.id, { entries: [{ id: other.id, currency: "USD", amount: "1" }] })).toEqual([
-      { id: other.id, currency: "USD", amount: "1.00" },
+    expect(await saveActualPayments(staff, second.id, { entries: [{ id: other.id, method: "EFT", currency: "USD", amount: "1" }] })).toEqual([
+      { id: other.id, method: "EFT", currency: "USD", amount: "1.00" },
     ]);
     expect((await entriesOf(first.id)).map((row) => row.id)).toEqual([mine.id]);
   });
@@ -436,7 +469,7 @@ describe("saveActualPayments", () => {
   it("needs payment:record: Accounts Staff and Admin can, Viewer and a currency-only role cannot", async () => {
     const { admin, first } = await setup("perm");
     expect(admin.permissions).toContain("payment:record");
-    expect(await saveActualPayments(admin, first.id, { entries: [{ currency: "CAD", amount: "1" }] })).toHaveLength(1);
+    expect(await saveActualPayments(admin, first.id, { entries: [{ method: "EFT", currency: "CAD", amount: "1" }] })).toHaveLength(1);
 
     const viewer = asActor(await makeUser("VIEWER", "perm-viewer@example.com"));
     await expect(saveActualPayments(viewer, first.id, { entries: [] })).rejects.toBeInstanceOf(ForbiddenError);
@@ -447,7 +480,7 @@ describe("saveActualPayments", () => {
   });
 
   it("is refused when the consultant is archived, the plan is cancelled or closed early, or the instalment is waived", async () => {
-    const entries = [{ currency: "INR", amount: "10" }];
+    const entries = [{ method: "EFT", currency: "INR", amount: "10" }];
 
     const archived = await setup("arch");
     await setConsultantArchived(archived.admin, archived.consultant.id, true);
@@ -482,12 +515,16 @@ describe("saveActualPayments", () => {
     expect((await call({ entries: [] })).status).toBe(403);
 
     await signInAs(staff);
-    const ok = await call({ entries: [{ currency: "INR", amount: "50,000" }] });
+    const ok = await call({ entries: [{ method: "EFT", currency: "INR", amount: "50,000" }] });
     expect(ok.status).toBe(200);
-    const body = (await ok.json()) as { entries: { id: string; currency: string; amount: string }[] };
-    expect(body).toEqual({ entries: [{ id: expect.any(String), currency: "INR", amount: "50000.00" }] });
+    const body = (await ok.json()) as { entries: { id: string; method: string | null; currency: string; amount: string }[] };
+    expect(body).toEqual({ entries: [{ id: expect.any(String), method: "EFT", currency: "INR", amount: "50000.00" }] });
 
-    const bad = await call({ entries: [{ currency: "XYZ", amount: "1" }] });
+    const noMethod = await call({ entries: [{ method: "", currency: "INR", amount: "1" }] });
+    expect(noMethod.status).toBe(400);
+    expect(await noMethod.json()).toEqual({ error: "Actual payment 1: choose a method from the list" });
+
+    const bad = await call({ entries: [{ method: "EFT", currency: "XYZ", amount: "1" }] });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: "Actual payment 1: choose a currency from the list" });
     const malformed = await saveRoute(
@@ -513,6 +550,7 @@ describe("reference only", () => {
     const snapshot = async () => {
       const month = await listMonthInstalments("2026-03");
       const consultantView = await getConsultant(consultant.id);
+      const queue = await listVerificationQueue({ status: "CONFIRMED" });
       return {
         instalments: await prisma.instalment.findMany({ where: { planId: plan.id }, orderBy: { sequence: "asc" } }),
         plan: await prisma.paymentPlan.findUniqueOrThrow({ where: { id: plan.id } }),
@@ -532,8 +570,8 @@ describe("reference only", () => {
             ...(["received", "missed", "all", "closed"] as const).map((view) => runReport({ view, basis: "due" })),
             runReport({ view: "received", basis: "received", from: "2026-03-01", to: "2026-03-31" }),
           ])
-        ).map(withoutTimestamp),
-        queue: await listVerificationQueue({ status: "CONFIRMED" }),
+        ).map((report) => ({ ...withoutTimestamp(report), rows: report.rows.map(withoutEntries) })),
+        queue: { ...queue, rows: queue.rows.map(withoutEntries) },
         syncJobs: await prisma.syncJob.count(),
         otherAudit: await prisma.auditLog.count({ where: { NOT: { entityType: "ActualPayment" } } }),
       };
@@ -549,13 +587,13 @@ describe("reference only", () => {
 
     const saved = await saveActualPayments(staff, first.id, {
       entries: [
-        { currency: "INR", amount: "60,000" },
-        { currency: "USD", amount: "999999" },
-        { currency: "CAD", amount: "123456.78" },
+        { method: "EFT", currency: "INR", amount: "60,000" },
+        { method: "EFT", currency: "USD", amount: "999999" },
+        { method: "EFT", currency: "CAD", amount: "123456.78" },
       ],
     });
     await saveActualPayments(staff, first.id, {
-      entries: [{ id: saved[2].id, currency: "CAD", amount: "5" }, { id: saved[0].id, currency: "INR", amount: "60000" }],
+      entries: [{ id: saved[2].id, method: "EFT", currency: "CAD", amount: "5" }, { id: saved[0].id, method: "EFT", currency: "INR", amount: "60000" }],
     });
 
     const after = await snapshot();
@@ -563,10 +601,19 @@ describe("reference only", () => {
 
     // The entries are visible where the UI reads them, in order.
     const month = await listMonthInstalments("2026-03");
-    expect(month.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual([
-      { id: saved[2].id, currency: "CAD", amount: "5.00" },
-      { id: saved[0].id, currency: "INR", amount: "60000.00" },
-    ]);
+    const expected = [
+      { id: saved[2].id, method: "EFT", currency: "CAD", amount: "5.00" },
+      { id: saved[0].id, method: "EFT", currency: "INR", amount: "60000.00" },
+    ];
+    expect(month.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual(expected);
+    // Reports and the verification queue show them too (display only; totals checked above).
+    const report = await runReport({ view: "all", basis: "due" });
+    expect(report.rows.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual(expected);
+    expect(report.rows.find((row) => row.instalmentId !== first.id)?.actualPayments).toEqual([]);
+    const queue = await listVerificationQueue({ status: "CONFIRMED" });
+    expect(queue.rows.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual(expected);
+    // The overview does not load them.
+    expect((await getOverview()).missed.every((row) => row.actualPayments.length === 0)).toBe(true);
     const consultantView = await getConsultant(consultant.id);
     const instalments = consultantView!.plans[0].instalments;
     expect(instalments[0].actualPayments.map((row) => row.amount)).toEqual(["5.00", "60000.00"]);
@@ -579,8 +626,331 @@ describe("reference only", () => {
 
   it("goes with its instalment when the plan is deleted", async () => {
     const { staff, first, plan } = await setup("cascade");
-    await saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, first.id, { entries: [{ method: "EFT", currency: "INR", amount: "1" }] });
     await prisma.paymentPlan.delete({ where: { id: plan.id } });
     expect(await prisma.actualPayment.count()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Each entry's own payment method
+// ---------------------------------------------------------------------------
+
+describe("actual payment methods", () => {
+  it("requires an active method from the list for every new entry", async () => {
+    const { staff, first } = await setup("method-new");
+    for (const [entries, message] of [
+      [[{ currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+      [[{ method: null, currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+      [[{ method: "   ", currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+      [
+        [
+          { method: "EFT", currency: "INR", amount: "1" },
+          { method: "Bitcoin", currency: "INR", amount: "1" },
+        ],
+        "Actual payment 2: choose a method from the list",
+      ],
+      // LIKE wildcards are not wildcards here.
+      [[{ method: "E%", currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+    ] as const) {
+      await expect(saveActualPayments(staff, first.id, { entries })).rejects.toThrow(message);
+    }
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ method: "x".repeat(41), currency: "INR", amount: "1" }] }),
+    ).rejects.toThrow("Choose a method from the list");
+    expect(await entriesOf(first.id)).toHaveLength(0);
+    expect(await apAudit(first.id)).toHaveLength(0);
+
+    // Case-insensitive, stored with the list's spelling.
+    const [saved] = await saveActualPayments(staff, first.id, { entries: [{ method: "bank TRANSFER", currency: "INR", amount: "1" }] });
+    expect(saved.method).toBe("Bank transfer");
+  });
+
+  it("refuses a turned-off method for new entries but keeps entries already saved with it", async () => {
+    const { staff, first } = await setup("method-off");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "method-off-super@example.com"));
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "Cheque", currency: "USD", amount: "10" }] });
+    await updatePaymentMethod(superAdmin, "pm_cheque", { active: false });
+
+    await expect(
+      saveActualPayments(staff, first.id, {
+        entries: [
+          { id: kept.id, method: "Cheque", currency: "USD", amount: "10" },
+          { method: "Cheque", currency: "USD", amount: "5" },
+        ],
+      }),
+    ).rejects.toThrow("Actual payment 2: choose a method from the list");
+
+    // Kept as stored while the amount is edited.
+    expect(await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] })).toEqual([
+      { id: kept.id, method: "Cheque", currency: "USD", amount: "12.00" },
+    ]);
+    // A different spelling of a turned-off method is not "unchanged".
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "cheque", currency: "USD", amount: "12" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    // An entry that has a method cannot be cleared.
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "", currency: "USD", amount: "12" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+
+    // Switching to an active method works; switching back to the turned-off one does not.
+    const [switched] = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "wire", currency: "USD", amount: "12" }] });
+    expect(switched.method).toBe("Wire");
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+  });
+
+  it("keeps the old name on entries when a method is renamed, and still accepts it for them", async () => {
+    const { staff, first } = await setup("method-rename");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "method-rename-super@example.com"));
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ method: "Interac", currency: "CAD", amount: "10" }] });
+    await updatePaymentMethod(superAdmin, "pm_interac", { name: "Interac e-Transfer" });
+    expect((await entriesOf(first.id))[0].method).toBe("Interac");
+    expect(await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Interac", currency: "CAD", amount: "11" }] })).toEqual([
+      { id: kept.id, method: "Interac", currency: "CAD", amount: "11.00" },
+    ]);
+    await expect(saveActualPayments(staff, first.id, { entries: [{ method: "Interac", currency: "CAD", amount: "1" }] })).rejects.toThrow(
+      "Actual payment 1: choose a method from the list",
+    );
+  });
+
+  it("keeps legacy entries without a method, and lets them be given one", async () => {
+    const { staff, first } = await setup("method-legacy");
+    const legacy = await prisma.actualPayment.create({ data: { instalmentId: first.id, currency: "INR", amount: "500" } });
+    const [listed] = (await actualPaymentsFor([first.id])).get(first.id)!;
+    expect(listed).toEqual({ id: legacy.id, method: null, currency: "INR", amount: "500.00" });
+
+    // Saved unchanged (null, blank or missing method) alongside a new entry: no audit row for it.
+    for (const method of [null, "", undefined]) {
+      const saved = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method, currency: "INR", amount: "500" }] });
+      expect(saved).toEqual([{ id: legacy.id, method: null, currency: "INR", amount: "500.00" }]);
+    }
+    expect(await apAudit(first.id)).toHaveLength(0);
+
+    // Editing its amount keeps it without a method; the summary leaves the method out.
+    await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: null, currency: "INR", amount: "600" }] });
+    const [edit] = await apAudit(first.id);
+    expect(edit).toMatchObject({
+      summary: "Changed actual payment on instalment 1 for Charvi from INR 500.00 to INR 600.00",
+      before: { method: null, currency: "INR", amount: "500.00" },
+      after: { method: null, currency: "INR", amount: "600.00" },
+    });
+
+    // Giving it a method must use the list.
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "Venmo", currency: "INR", amount: "600" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    const [given] = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "EFT", currency: "INR", amount: "600" }] });
+    expect(given.method).toBe("EFT");
+    expect((await apAudit(first.id)).at(-1)?.summary).toBe(
+      "Changed actual payment on instalment 1 for Charvi from INR 600.00 to EFT · INR 600.00",
+    );
+  });
+
+  it("enforces the method shape in the database too", async () => {
+    const { first } = await setup("method-db");
+    await expect(prisma.actualPayment.create({ data: { instalmentId: first.id, method: "  ", currency: "INR", amount: "1" } })).rejects.toThrow();
+    await expect(
+      prisma.actualPayment.create({ data: { instalmentId: first.id, method: "x".repeat(41), currency: "INR", amount: "1" } }),
+    ).rejects.toThrow();
+    expect(await prisma.actualPayment.create({ data: { instalmentId: first.id, method: "x".repeat(40), currency: "INR", amount: "1" } })).toBeTruthy();
+  });
+
+  it("migration backfill: entries take their payment's method; nothing else changes", async () => {
+    const { staff, first, second, plan } = await setup("backfill");
+    const third = plan.instalments[2];
+    await recordPayment(staff, first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "Wire", reference: "W-1", notes: "n" });
+    await recordPayment(staff, second.id, { amountReceived: "1000", dateReceived: "2026-04-02" }); // no method
+    // Entries as they were before the column existed (no method), plus one that already has one.
+    await prisma.actualPayment.createMany({
+      data: [
+        { id: "bf1", instalmentId: first.id, currency: "INR", amount: "1", position: 0 },
+        { id: "bf2", instalmentId: first.id, currency: "USD", amount: "2", position: 1 },
+        { id: "bf3", instalmentId: second.id, currency: "USD", amount: "3" },
+        { id: "bf4", instalmentId: third.id, method: "Cash", currency: "USD", amount: "4" },
+      ],
+    });
+    await prisma.instalment.update({ where: { id: third.id }, data: { method: "Cheque" } });
+    const instalmentsBefore = await prisma.instalment.findMany({ orderBy: { id: "asc" } });
+
+    // Run the migration's own UPDATE statement.
+    const sql = readFileSync(path.join(process.cwd(), "prisma/migrations/20261206120000_actual_payment_method/migration.sql"), "utf8");
+    const update = /UPDATE "ActualPayment"[\s\S]*?;/.exec(sql)?.[0];
+    expect(update).toBeTruthy();
+    await prisma.$executeRawUnsafe(update!);
+
+    const methods = Object.fromEntries((await prisma.actualPayment.findMany()).map((row) => [row.id, row.method]));
+    expect(methods).toEqual({ bf1: "Wire", bf2: "Wire", bf3: null, bf4: "Cash" });
+    expect(await prisma.instalment.findMany({ orderBy: { id: "asc" } })).toEqual(instalmentsBefore);
+  });
+
+  it("counts entries in a method's usage and blocks deleting a method only entries use", async () => {
+    const { staff, first, second } = await setup("method-usage");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "method-usage-super@example.com"));
+    const usage = async () => Object.fromEntries((await listPaymentMethods(superAdmin)).map((row) => [row.name, row.usageCount]));
+
+    // Only an entry uses Cash.
+    await saveActualPayments(staff, first.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
+    expect((await usage()).Cash).toBe(1);
+    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This method is used by 1 payment. Turn it off instead.");
+
+    // A payment counts once however many of its entries (and its own method) use the name.
+    await recordPayment(staff, first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "Cash" });
+    await saveActualPayments(staff, first.id, {
+      entries: [
+        { id: (await entriesOf(first.id))[0].id, method: "Cash", currency: "INR", amount: "1" },
+        { method: "Cash", currency: "USD", amount: "2" },
+      ],
+    });
+    await saveActualPayments(staff, second.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
+    expect((await usage()).Cash).toBe(2);
+    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This method is used by 2 payments. Turn it off instead.");
+    expect((await updatePaymentMethod(superAdmin, "pm_cash", { active: false })).usageCount).toBe(2);
+    expect((await usage()).Wire).toBe(0);
+
+    // Renaming does not rewrite entries, so the renamed method no longer counts them.
+    await updatePaymentMethod(superAdmin, "pm_cash", { active: true });
+    expect((await updatePaymentMethod(superAdmin, "pm_cash", { name: "Cash (office)" })).usageCount).toBe(0);
+    expect(await prisma.actualPayment.count({ where: { method: "Cash" } })).toBe(3);
+
+    // Once nothing uses a method it can be deleted.
+    await saveActualPayments(staff, second.id, { entries: [{ method: "Other", currency: "INR", amount: "1" }] });
+    await saveActualPayments(staff, second.id, { entries: [] });
+    expect((await usage()).Other).toBe(0);
+    await deletePaymentMethod(superAdmin, "pm_other");
+    expect(await prisma.paymentMethod.count({ where: { id: "pm_other" } })).toBe(0);
+  });
+});
+
+describe("payment save without method and reference", () => {
+  it("keeps the stored method and reference when the PATCH omits them", async () => {
+    const { admin, staff, first } = await setup("patch");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "patch-super@example.com"));
+    await recordPayment(staff, first.id, {
+      amountReceived: "1000.00",
+      dateReceived: "2026-03-02",
+      method: "Cheque",
+      reference: "CHQ-77",
+      notes: "first",
+    });
+    await verifyPayment(admin, first.id, { decision: "confirm" });
+    // Even a method that has since been turned off stays.
+    await updatePaymentMethod(superAdmin, "pm_cheque", { active: false });
+    const before = await prisma.instalment.findUniqueOrThrow({ where: { id: first.id } });
+
+    // Same amount and date, no method/reference keys: nothing changes, it stays confirmed.
+    await signInAs(staff);
+    const same = await paymentRoute(
+      jsonRequest(`/api/instalments/${first.id}`, "PATCH", { amountReceived: "1000.00", dateReceived: "2026-03-02", notes: "first" }),
+      params({ id: first.id }),
+    );
+    expect(same.status).toBe(200);
+    const unchanged = await prisma.instalment.findUniqueOrThrow({ where: { id: first.id } });
+    expect({ ...unchanged, updatedAt: null, updatedById: null }).toEqual({ ...before, updatedAt: null, updatedById: null });
+
+    // Notes change only: method and reference keep their stored values.
+    const res = await paymentRoute(
+      jsonRequest(`/api/instalments/${first.id}`, "PATCH", { amountReceived: "1000.00", dateReceived: "2026-03-02", notes: "second" }),
+      params({ id: first.id }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { method: string | null; reference: string | null; notes: string | null };
+    expect(body).toMatchObject({ method: "Cheque", reference: "CHQ-77", notes: "second" });
+    const after = await prisma.instalment.findUniqueOrThrow({ where: { id: first.id } });
+    expect(after).toMatchObject({
+      method: "Cheque",
+      reference: "CHQ-77",
+      notes: "second",
+      amountReceivedCents: before.amountReceivedCents,
+      dateReceived: before.dateReceived,
+    });
+    setToken(undefined);
+  });
+});
+
+describe("exports show the entries in one appended column", () => {
+  const CSV_HEADERS = [
+    "Consultant",
+    "Phone",
+    "Email",
+    "Currency",
+    "Plan",
+    "Instalment",
+    "Due date",
+    "Amount due",
+    "Amount received",
+    "Outstanding",
+    "Date received",
+    "Method",
+    "Reference",
+    "Status",
+    "Notes",
+    "Verification",
+    "Recorded by",
+    "Verified by",
+    "Verified at",
+    "Rejection reason",
+    "Proof count",
+    "Proof links",
+    "Closure status",
+    "Closure reason",
+    "Closure date",
+    "Closed by",
+    "Written-off amount",
+    "Actual payments",
+  ];
+
+  /** Entries for the first instalment: a legacy one without a method, then two with. */
+  async function withEntries(prefix: string) {
+    const ctx = await setup(prefix);
+    await recordPayment(ctx.staff, ctx.first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "EFT" });
+    await prisma.paymentMethod.create({ data: { name: "MIG USA", sortOrder: 80 } });
+    const legacy = await prisma.actualPayment.create({ data: { instalmentId: ctx.first.id, currency: "INR", amount: "500" } });
+    await saveActualPayments(ctx.staff, ctx.first.id, {
+      entries: [
+        { method: "MIG USA", currency: "USD", amount: "1000" },
+        { id: legacy.id, method: null, currency: "INR", amount: "500" },
+        { method: "Wire", currency: "CAD", amount: "12,345.6" },
+      ],
+    });
+    return ctx;
+  }
+  const TEXT = "MIG USA USD 1000.00; INR 500.00; Wire CAD 12345.60";
+
+  it("CSV: every existing column in place, Actual payments last, totals unchanged", async () => {
+    await withEntries("csv");
+    const report = await runReport({ view: "all", basis: "due" });
+    const csv = reportToCsv(report.rows, report.totals);
+    const lines = csv.replace(/^\uFEFF/, "").split("\r\n");
+    expect(lines[0]).toBe(CSV_HEADERS.join(","));
+    const firstLine = lines.find((line) => line.startsWith("Charvi,") && line.includes(",2026-03-01,"))!;
+    expect(firstLine.endsWith(`,${TEXT}`)).toBe(true);
+    expect(firstLine.split(",")).toHaveLength(CSV_HEADERS.length);
+    const secondLine = lines.find((line) => line.startsWith("Charvi,") && line.includes(",2026-04-01,"))!;
+    expect(secondLine.endsWith(",0.00,")).toBe(true);
+    const totalLines = lines.filter((line) => line.startsWith("TOTAL "));
+    expect(totalLines.map((line) => line.split(",").length)).toEqual([CSV_HEADERS.length, CSV_HEADERS.length]);
+    // The CAD received total is the payment only (1000.00), never the entries.
+    expect(totalLines.find((line) => line.startsWith("TOTAL CAD"))!.split(",")[8]).toBe("1000.00");
+    expect(report.totals.CAD.receivedCents).toBe(100_000);
+  });
+
+  it("Google Sheets mirror: Actual payments appended to Instalments and Payments", async () => {
+    const { first, second } = await withEntries("sheets");
+    const { instalmentRows, paymentRows } = await loadMirrorRows();
+    expect(instalmentRows[0]).toHaveLength(32);
+    expect(instalmentRows[0].slice(-3)).toEqual(["writtenOff", "updatedAt", "actualPayments"]);
+    expect(paymentRows[0]).toHaveLength(28);
+    expect(paymentRows[0].slice(-3)).toEqual(["closedBy", "writtenOff", "actualPayments"]);
+    expect(instalmentRows.find((row) => row[0] === first.id)?.at(-1)).toBe(TEXT);
+    expect(instalmentRows.find((row) => row[0] === second.id)?.at(-1)).toBe("");
+    const payment = paymentRows.find((row) => row[0] === first.id)!;
+    expect(payment).toHaveLength(28);
+    expect(payment.at(-1)).toBe(TEXT);
+    // Existing columns keep their positions (method, amountReceived).
+    expect(payment[11]).toBe("EFT");
+    expect(payment[9]).toBe("1000.00");
   });
 });

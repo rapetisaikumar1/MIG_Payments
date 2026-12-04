@@ -183,11 +183,20 @@ export const MAX_ACTUAL_PAYMENTS = 20;
 // Actual payment entries for one instalment (reference-only; never used in any calculation).
 // The whole list is sent on every save. Amounts are text ("50,000.00"); the service parses them.
 // Unknown keys (e.g. a client-side row key) are ignored; id may be omitted or null for new rows.
+// method is a name from the Payment methods list; blank or null reads as "no method", which
+// the service accepts only for an existing entry that has none (saved before entries had
+// their own method). Which names are allowed is checked by the service against the list.
 export const actualPaymentsSchema = z.object({
   entries: z
     .array(
       z.object({
         id: z.string().trim().min(1).max(64).nullish(),
+        method: z
+          .string({ error: "Choose a method for each actual payment" })
+          .trim()
+          .max(40, "Choose a method from the list")
+          .nullish()
+          .transform((value) => value || null),
         currency: z
           .string({ error: "Choose a currency for each actual payment" })
           .trim()

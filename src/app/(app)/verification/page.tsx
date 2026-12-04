@@ -13,8 +13,9 @@ import { ProofGallery } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationActions } from "@/components/verification-actions";
 import { VerificationBadge } from "@/components/verification-badge";
+import { groupActualAmount } from "@/lib/actual-payments-client";
 import { formatDisplayDate } from "@/lib/dates";
-import { listVerificationQueue } from "@/lib/queries";
+import { listVerificationQueue, type ReportRow } from "@/lib/queries";
 import { allowManagerSelfVerification, can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
@@ -40,7 +41,7 @@ export default async function VerificationPage({
   // One line per payment once the list itself is at least 62rem wide (a container query, so the
   // sidebar, scrollbars and font rendering can't push it into overlap); stacked rows below that.
   const columns =
-    "@min-[62rem]:grid-cols-[minmax(0,1.6fr)_5.75rem_6rem_minmax(0,1fr)_minmax(0,0.8fr)_4.5rem_8.75rem_9.25rem]";
+    "@min-[62rem]:grid-cols-[minmax(0,1.3fr)_5.75rem_6rem_minmax(0,1.4fr)_minmax(0,0.8fr)_4.5rem_8.75rem_9.25rem]";
 
   return (
     <div>
@@ -113,7 +114,7 @@ export default async function VerificationPage({
               <span>Consultant</span>
               <span>Due</span>
               <span className="text-right">Received</span>
-              <span title="Method / Reference" className="pl-4">Method / Reference</span>
+              <span title="Actual payment (reference only, not counted in any totals)" className="pl-4">Actual payment</span>
               <span>Recorded by</span>
               <span>Screenshot</span>
               <span>Status</span>
@@ -167,12 +168,7 @@ export default async function VerificationPage({
                       </p>
                     </div>
                     <div className="min-w-0 @max-[62rem]:text-right @min-[62rem]:pl-4">
-                      <p className="truncate">{row.method ?? <span className="text-subtle-foreground">—</span>}</p>
-                      {row.reference ? (
-                        <p className="truncate text-xs text-muted-foreground" title={row.reference}>
-                          {row.reference}
-                        </p>
-                      ) : null}
+                      <ActualPaymentSummary row={row} />
                     </div>
                     <div className="min-w-0 truncate @max-[62rem]:hidden" title={row.recordedByName || "unknown"}>
                       {row.recordedByName || "unknown"}
@@ -237,5 +233,57 @@ export default async function VerificationPage({
         )}
       </DataTableShell>
     </div>
+  );
+}
+
+/** Entries listed before the rest collapse into "+N more". */
+const SUMMARY_ENTRIES = 3;
+
+/**
+ * The Actual payment column: the reference-only entries, one per line ("MIG USA · USD 1,000.00"),
+ * at most three and then "+N more" (all of them in its tooltip). Without entries, any legacy
+ * instalment-level method / reference, muted; otherwise "—". Never totalled or compared.
+ */
+function ActualPaymentSummary({ row }: { row: Pick<ReportRow, "actualPayments" | "method" | "reference"> }) {
+  const entries = row.actualPayments.map((entry) => ({
+    method: entry.method,
+    amount: `${entry.currency} ${groupActualAmount(entry.amount)}`,
+  }));
+  const text = (entry: (typeof entries)[number]) => (entry.method ? `${entry.method} · ${entry.amount}` : entry.amount);
+  if (!entries.length) {
+    const legacy = [row.method, row.reference].filter((value): value is string => !!value);
+    if (!legacy.length) return <span className="text-subtle-foreground">—</span>;
+    return (
+      <div className="text-xs text-muted-foreground">
+        {legacy.map((value, index) => (
+          <p key={index} className="truncate" title={`Earlier record: ${value}`}>
+            {value}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  const shown = entries.slice(0, SUMMARY_ENTRIES);
+  const hidden = entries.slice(SUMMARY_ENTRIES);
+  return (
+    <ul className="grid gap-0.5 text-xs" data-slot="verification-actual-payments">
+      {shown.map((entry, index) => (
+        // A long method name is cut short first; the amount always shows in full (whole line in the tooltip).
+        <li key={index} className="flex min-w-0 whitespace-nowrap @max-[62rem]:justify-end" title={text(entry)}>
+          {entry.method ? (
+            <>
+              <span className="min-w-0 truncate">{entry.method}</span>
+              <span className="shrink-0 text-subtle-foreground">&nbsp;·&nbsp;</span>
+            </>
+          ) : null}
+          <span className="shrink-0 tabular">{entry.amount}</span>
+        </li>
+      ))}
+      {hidden.length ? (
+        <li className="text-muted-foreground" title={hidden.map(text).join("\n")}>
+          +{hidden.length} more
+        </li>
+      ) : null}
+    </ul>
   );
 }

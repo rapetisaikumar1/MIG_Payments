@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
@@ -27,7 +26,7 @@ import {
 import { ProofGallery, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VERIFICATION_LABELS } from "@/components/verification-badge";
-import { formatActualPayments, type CurrencyChoice, type SavedActualPayment } from "@/lib/actual-payments-client";
+import type { CurrencyChoice, SavedActualPayment } from "@/lib/actual-payments-client";
 import { send } from "@/lib/client-api";
 import { formatDisplayDate, formatTimestamp } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
@@ -46,8 +45,7 @@ type Row = {
   amountReceivedCents: number;
   outstandingCents: number;
   dateReceived: string | null;
-  method: string | null;
-  reference: string | null;
+  notes: string | null;
   status: InstalmentStatus;
   verificationStatus: VerificationStatus;
   verifiedByName: string | null;
@@ -70,7 +68,7 @@ export function QuickUpdateTable({
   rows: Row[];
   canRecord: boolean;
   today: string;
-  /** Active payment method names, in display order. */
+  /** Active payment method names, in display order, for the actual payment entries. */
   methods: string[];
   /** Active currencies for the actual payment entries. */
   currencies: CurrencyChoice[];
@@ -93,7 +91,7 @@ export function QuickUpdateTable({
   //   ≥ 67.5rem  table; each editable row holds two stacked 28px controls per column (~78px rows).
   //              Its narrowest is ~1076px, just inside a 1366px window with the sidebar open
   //              (1084px), so the columns stay narrow: don't widen them. Actual payments are a
-  //              short list there, edited in a popover.
+  //              short list there (amount, method muted beneath), edited in a popover; Notes is one input.
   //   < 67.5rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
     <DataTableShell>
@@ -108,7 +106,7 @@ export function QuickUpdateTable({
               <TableHead>Status</TableHead>
               <TableHead className="px-2">Received</TableHead>
               <TableHead className="px-2">Actual payment</TableHead>
-              <TableHead className="px-2">Method / Reference</TableHead>
+              <TableHead className="px-2">Notes</TableHead>
               {canRecord ? <TableHead className="pl-2 text-right">Update</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -135,8 +133,10 @@ export function QuickUpdateTable({
  * would still hold the old empty amount and its next Save would clear the payment.
  */
 function rowKey(row: Row) {
-  const actual = row.actualPayments.map((entry) => `${entry.id}:${entry.currency}:${entry.amount}`).join(",");
-  return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.method, row.reference, actual].join("|");
+  const actual = row.actualPayments
+    .map((entry) => `${entry.id}:${entry.method ?? ""}:${entry.currency}:${entry.amount}`)
+    .join(",");
+  return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.notes, actual].join("|");
 }
 
 /**
@@ -184,10 +184,9 @@ function QuickRow({
   const router = useRouter();
   const [amount, setAmount] = useState(row.amountReceivedCents ? centsToInput(row.amountReceivedCents) : "");
   const [dateReceived, setDateReceived] = useState(row.dateReceived ?? "");
-  const [method, setMethod] = useState(row.method ?? "");
-  const [reference, setReference] = useState(row.reference ?? "");
+  const [notes, setNotes] = useState(row.notes ?? "");
   // The payment inputs as last saved (same reason as savedActual below).
-  const [savedPayment, setSavedPayment] = useState(() => ({ amount, dateReceived, method, reference }));
+  const [savedPayment, setSavedPayment] = useState(() => ({ amount, dateReceived, notes }));
   // Actual payment entries: the last saved ones (the PUT response comes before the refresh that re-keys the row).
   const [savedActual, setSavedActual] = useState(row.actualPayments);
   const [actual, setActual] = useState<ActualPaymentDraft[]>(() => toDrafts(row.actualPayments));
@@ -213,29 +212,27 @@ function QuickRow({
       return;
     }
     const actualChanged = draftsChanged(actual, savedActual);
-    // Only the reference-only entries changed: leave the payment alone (no payment audit row,
-    // sync or "waiting for verification"), since they never affect it.
+    // Only the reference-only entries changed: leave the payment (amount, date, notes) alone (no
+    // payment audit row, sync or "waiting for verification"), since they never affect it.
     const sendPayment =
       markPaid ||
       !actualChanged ||
       amount !== savedPayment.amount ||
       dateReceived !== savedPayment.dateReceived ||
-      method !== savedPayment.method ||
-      reference !== savedPayment.reference;
+      notes !== savedPayment.notes;
     setPending(true);
     let paymentSaved = false;
     try {
       if (sendPayment) {
+        // No method or reference: the server keeps the stored ones (methods now live on the entries).
         const saved = await send<{
           amountReceivedCents: number;
           dateReceived: string | null;
-          method: string | null;
-          reference: string | null;
+          notes: string | null;
         }>(`/api/instalments/${row.instalmentId}`, "PATCH", {
           amountReceived: markPaid ? centsToInput(row.amountDueCents) : amount || "0",
           dateReceived: markPaid ? dateReceived || today : dateReceived || null,
-          method: method || null,
-          reference: reference || null,
+          notes: notes.trim() || null,
           markPaid,
         });
         // Show what was saved straight away (the refresh that re-keys this row can arrive later),
@@ -243,13 +240,11 @@ function QuickRow({
         const next = {
           amount: saved.amountReceivedCents ? centsToInput(saved.amountReceivedCents) : "",
           dateReceived: saved.dateReceived ?? "",
-          method: saved.method ?? "",
-          reference: saved.reference ?? "",
+          notes: saved.notes ?? "",
         };
         setAmount(next.amount);
         setDateReceived(next.dateReceived);
-        setMethod(next.method);
-        setReference(next.reference);
+        setNotes(next.notes);
         setSavedPayment(next);
         paymentSaved = true;
       }
@@ -368,21 +363,25 @@ function QuickRow({
               {row.planStatus === "CANCELLED" ? "Plan cancelled." : row.planStatus === "CLOSED_EARLY" ? "Plan closed early." : "Read only."} Received{" "}
               <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium text-foreground" />
               {row.dateReceived ? <span className="tabular"> · {formatDisplayDate(row.dateReceived)}</span> : ""}
-              {row.method ? ` · ${row.method}` : ""}
             </p>
-            {row.actualPayments.length ? (
-              <p className="text-xs">
-                Actual payment <span className="tabular text-foreground">{formatActualPayments(row.actualPayments)}</span>
+            {row.notes ? (
+              <p className="text-xs break-words" data-slot="instalment-notes">
+                Notes <span className="text-foreground">{row.notes}</span>
               </p>
+            ) : null}
+            {row.actualPayments.length ? (
+              <div className="flex flex-wrap items-baseline gap-x-1.5 text-xs">
+                <span>Actual payment</span>
+                <ActualPaymentsList entries={row.actualPayments} className="text-foreground" />
+              </div>
             ) : null}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-4">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
               <Input inputMode="decimal" aria-label="Amount received" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" className="tabular" />
               <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} className="tabular" />
-              <MethodSelect value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
-              <Input aria-label="Reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
+              <Input aria-label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes" maxLength={500} className="col-span-2 @min-[40rem]:col-span-1" />
             </div>
             <div role="group" aria-labelledby={`actual-label-${row.instalmentId}`} className="grid gap-1.5">
               <p id={`actual-label-${row.instalmentId}`} className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
@@ -394,10 +393,11 @@ function QuickRow({
                 labelFor={row.consultantName}
                 value={actual}
                 onChange={setActual}
+                methods={methods}
                 currencies={currencies}
                 disabled={pending}
                 showErrors={actualErrors}
-                className="@min-[40rem]:max-w-md"
+                className="@min-[40rem]:max-w-lg"
               />
             </div>
             <div className="flex flex-wrap items-start gap-2">
@@ -463,6 +463,7 @@ function QuickRow({
             value={actual}
             saved={savedActual}
             onChange={setActual}
+            methods={methods}
             currencies={currencies}
             open={actualOpen}
             onOpenChange={setActualOpen}
@@ -473,15 +474,23 @@ function QuickRow({
       </TableCell>
       <TableCell className="w-px px-2">
         {locked ? (
-          <>
-            <p>{row.method ?? "—"}</p>
-            <p className="text-xs text-muted-foreground">{row.reference ?? "—"}</p>
-          </>
+          row.notes ? (
+            <p className="line-clamp-3 w-28 text-xs break-words whitespace-normal" title={row.notes} data-slot="instalment-notes">
+              {row.notes}
+            </p>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )
         ) : (
-          <div className="grid w-28 gap-1.5">
-            <MethodSelect size="sm" value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
-            <Input className="h-7 text-[13px]" aria-label={`Reference for ${row.consultantName}`} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
-          </div>
+          <Input
+            className="h-7 w-28 text-[13px]"
+            aria-label={`Notes for ${row.consultantName}`}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="Notes"
+            maxLength={500}
+            title={notes || undefined}
+          />
         )}
       </TableCell>
       {canRecord ? (
@@ -495,42 +504,5 @@ function QuickRow({
         </TableCell>
       ) : null}
     </TableRow>
-  );
-}
-
-function MethodSelect({
-  value,
-  onChange,
-  methods,
-  saved,
-  size = "default",
-  className,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  methods: string[];
-  /** The instalment's stored method, kept as an option when it is no longer active. */
-  saved: string | null;
-  size?: "sm" | "default";
-  className?: string;
-}) {
-  return (
-    <NativeSelect
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label="Payment method"
-      size={size}
-      className={className}
-      selectClassName="w-full"
-    >
-      <option value="">Method</option>
-      {methods.map((item) => (
-        <option key={item} value={item}>
-          {item}
-        </option>
-      ))}
-      {/* The saved method was turned off or renamed since: keep it selectable so it still shows and re-saves as is. */}
-      {saved && !methods.includes(saved) ? <option value={saved}>{saved} (off)</option> : null}
-    </NativeSelect>
   );
 }

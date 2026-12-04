@@ -7,12 +7,16 @@ import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { toActualPaymentView, type ActualPaymentView } from "@/lib/serialize";
 import { activeCurrencyCodes } from "@/lib/services/currencies";
+import { activePaymentMethodsByLowerName } from "@/lib/services/payment-methods";
+import { afterWrite } from "@/lib/google/sync";
 
-// Actual payment entries: what was actually paid for an instalment (any currency, any number
-// of entries), kept as REFERENCE INFORMATION ONLY. Nothing here reads or writes the
-// instalment's amounts, status, verification, recorder or any other field, and no total,
-// report, export, sync or verification ever reads these rows. Saving entries therefore
-// does not trigger a Google sync and does not send a payment back for verification.
+// Actual payment entries: what was actually paid for an instalment (a payment method, any
+// currency, any number of entries), kept as REFERENCE INFORMATION ONLY. Nothing here reads
+// or writes the instalment's amounts, method, reference, notes, status, verification,
+// recorder or any other field, and no amount, total, status or verification ever reads these
+// rows. Saving entries never sends a payment back for verification. Reports, the CSV export
+// and the Google Sheets mirror display the entries as text, so a save that changes anything
+// queues a Sheets sync (a no-op when Sheets is not configured).
 
 export type { ActualPaymentView };
 
@@ -43,15 +47,23 @@ export function parseActualAmount(value: string, position = 1): Prisma.Decimal {
   return amount;
 }
 
-/** "INR 50,000.00": the code and the amount with thousands separators and two decimals. */
-function describe(entry: { currency: string; amount: Prisma.Decimal }) {
+type EntryContent = { method: string | null; currency: string; amount: Prisma.Decimal };
+
+/**
+ * "MIG USA · INR 50,000.00": the method (left out when the entry has none), then the code and
+ * the amount with thousands separators and two decimals.
+ */
+function describe(entry: EntryContent) {
   const [whole, fraction] = entry.amount.toFixed(2).split(".");
-  return `${entry.currency} ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+  const money = `${entry.currency} ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+  return entry.method ? `${entry.method} · ${money}` : money;
 }
 
-function auditShape(entry: { currency: string; amount: Prisma.Decimal }) {
-  return { currency: entry.currency, amount: entry.amount.toFixed(2) };
+function auditShape(entry: EntryContent) {
+  return { method: entry.method, currency: entry.currency, amount: entry.amount.toFixed(2) };
 }
+
+const METHOD_HELP = "choose a method from the list";
 
 const entryOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.ActualPaymentOrderByWithRelationInput[];
 
@@ -72,7 +84,8 @@ export async function saveActualPayments(
   // Amounts are checked before touching the database, so a typo fails fast.
   const amounts = data.entries.map((entry, index) => parseActualAmount(entry.amount, index + 1));
 
-  return prisma.$transaction(async (tx) => {
+  let changed = false;
+  const saved = await prisma.$transaction(async (tx) => {
     // Two saves of the same instalment at once would each see the old list; take a row lock
     // so they run one after the other. This only locks the row; it changes nothing on it.
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Instalment" WHERE "id" = ${instalmentId} FOR UPDATE`;
@@ -100,7 +113,7 @@ export async function saveActualPayments(
     }
 
     const existing = new Map(instalment.actualPayments.map((row) => [row.id, row]));
-    const active = await activeCurrencyCodes(tx);
+    const [active, activeMethods] = await Promise.all([activeCurrencyCodes(tx), activePaymentMethodsByLowerName(tx)]);
     const seen = new Set<string>();
     const planned = data.entries.map((entry, index) => {
       const row = entry.id ? existing.get(entry.id) : undefined;
@@ -114,7 +127,19 @@ export async function saveActualPayments(
       if (!active.has(entry.currency) && row?.currency !== entry.currency) {
         throw new ValidationError(`Actual payment ${index + 1}: choose a currency from the list`);
       }
-      return { row, currency: entry.currency, amount: amounts[index], position: index };
+      // The method this same entry was saved with, unchanged (even if since turned off or
+      // renamed, or none on an entry saved before entries had a method); otherwise an active
+      // method, matched case-insensitively and stored with its canonical spelling. A new
+      // entry always needs an active method.
+      let method: string | null;
+      if (row && entry.method === row.method) {
+        method = row.method;
+      } else {
+        const match = entry.method ? activeMethods.get(entry.method.toLowerCase()) : undefined;
+        if (!match) throw new ValidationError(`Actual payment ${index + 1}: ${METHOD_HELP}`);
+        method = match;
+      }
+      return { row, method, currency: entry.currency, amount: amounts[index], position: index };
     });
 
     const where = `instalment ${instalment.sequence} for ${instalment.plan.consultant.name}`;
@@ -122,6 +147,7 @@ export async function saveActualPayments(
     for (const old of instalment.actualPayments) {
       if (seen.has(old.id)) continue;
       await tx.actualPayment.delete({ where: { id: old.id } });
+      changed = true;
       await writeAudit(
         {
           actor,
@@ -138,9 +164,11 @@ export async function saveActualPayments(
     for (const entry of planned) {
       const { row } = entry;
       if (!row) {
+        changed = true;
         await tx.actualPayment.create({
           data: {
             instalmentId,
+            method: entry.method,
             currency: entry.currency,
             amount: entry.amount,
             position: entry.position,
@@ -160,11 +188,13 @@ export async function saveActualPayments(
         );
         continue;
       }
-      const contentChanged = row.currency !== entry.currency || !row.amount.equals(entry.amount);
+      const contentChanged =
+        row.method !== entry.method || row.currency !== entry.currency || !row.amount.equals(entry.amount);
       if (!contentChanged && row.position === entry.position) continue;
+      changed = true;
       await tx.actualPayment.update({
         where: { id: row.id },
-        data: { currency: entry.currency, amount: entry.amount, position: entry.position },
+        data: { method: entry.method, currency: entry.currency, amount: entry.amount, position: entry.position },
       });
       if (contentChanged) {
         await writeAudit(
@@ -205,6 +235,9 @@ export async function saveActualPayments(
     const saved = await tx.actualPayment.findMany({ where: { instalmentId }, orderBy: entryOrder });
     return saved.map(toActualPaymentView);
   });
+  // The Sheets mirror shows the entries as text; nothing else depends on them.
+  if (changed) await afterWrite();
+  return saved;
 }
 
 /** Actual payment entries for these instalments, in display order (instalments with none are absent). */

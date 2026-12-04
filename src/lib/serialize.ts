@@ -24,18 +24,37 @@ export type ProofView = {
 
 /**
  * What was actually paid for an instalment, as reference information only. Never used in
- * any amount, total, status, report, export, sync or verification.
+ * any amount, total, status or verification; reports, the CSV export and the Google Sheets
+ * mirror only display the entries.
  */
 export type ActualPaymentView = {
   id: string;
+  /**
+   * Payment method name as entered, e.g. "MIG USA" (may be a method that has since been
+   * turned off, renamed or deleted). Null only on entries saved before entries had their own
+   * method whose payment had no method either.
+   */
+  method: string | null;
   /** Currency code as entered, e.g. "INR" (may be a currency that has since been turned off). */
   currency: string;
   /** Fixed two decimals, no grouping, e.g. "50000.00". */
   amount: string;
 };
 
-export function toActualPaymentView(row: Pick<ActualPayment, "id" | "currency" | "amount">): ActualPaymentView {
-  return { id: row.id, currency: row.currency, amount: row.amount.toFixed(2) };
+type ActualPaymentRow = Pick<ActualPayment, "id" | "method" | "currency" | "amount">;
+
+export function toActualPaymentView(row: ActualPaymentRow): ActualPaymentView {
+  return { id: row.id, method: row.method, currency: row.currency, amount: row.amount.toFixed(2) };
+}
+
+/**
+ * The entries as one export cell (CSV and Google Sheets): "MIG USA USD 1000.00; INR 500.00".
+ * The method is left out when an entry has none. Display only; nothing adds these up.
+ */
+export function actualPaymentsText(entries: Pick<ActualPaymentView, "method" | "currency" | "amount">[]): string {
+  return entries
+    .map((entry) => [entry.method, entry.currency, entry.amount].filter(Boolean).join(" "))
+    .join("; ");
 }
 
 export type InstalmentView = {
@@ -62,15 +81,15 @@ export type InstalmentView = {
   proofs: ProofView[];
   /**
    * Reference-only actual payment entries, in display order. Filled only where the query
-   * loads them (the month list and the consultant page); empty everywhere else, e.g. in the
-   * response of a payment save.
+   * loads them (the month list, the consultant page, reports and the verification queue);
+   * empty everywhere else, e.g. in the response of a payment save.
    */
   actualPayments: ActualPaymentView[];
 };
 
 type InstalmentRelations = Instalment & {
   proofs?: Pick<PaymentProof, "id" | "originalName" | "contentType" | "sizeBytes" | "driveUrl" | "uploadedById">[];
-  actualPayments?: Pick<ActualPayment, "id" | "currency" | "amount">[];
+  actualPayments?: ActualPaymentRow[];
   recordedBy?: { id: string; name: string } | null;
   verifiedBy?: { id: string; name: string } | null;
 };

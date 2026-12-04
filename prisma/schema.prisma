@@ -252,13 +252,18 @@ model PaymentCurrency {
   @@index([active, sortOrder])
 }
 
-// What was actually paid for an instalment, as reference information only (e.g. INR 50,000
-// paid towards a CAD instalment). STRICTLY reference data: never part of any calculation,
-// total, status, report, CSV, Google Sheets sync or verification.
+// What was actually paid for an instalment, as reference information only (e.g. MIG USA,
+// INR 50,000 paid towards a CAD instalment). STRICTLY reference data: never part of any
+// calculation, total, status or verification. Reports, the CSV export and the Google Sheets
+// mirror only display the entries (as text), never add them up.
 model ActualPayment {
   id           String     @id @default(cuid())
   instalmentId String
   instalment   Instalment @relation(fields: [instalmentId], references: [id], onDelete: Cascade)
+  // The payment method name as entered (from the managed Payment methods list); plain text,
+  // kept even if that method is later turned off, renamed or deleted. Null only on entries
+  // saved before entries had their own method and whose payment had no method either.
+  method       String?
   // The currency code as entered; kept even if that currency is later turned off.
   currency     String
   amount       Decimal    @db.Decimal(15, 2)

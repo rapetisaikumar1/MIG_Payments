@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { formatDateOnly, todayISO } from "@/lib/dates";
 import { deriveInstalmentStatus } from "@/lib/instalment-status";
+import { actualPaymentsText, toActualPaymentView } from "@/lib/serialize";
 import { driveConfig, readGoogleConfig, sheetsConfig, type GoogleConfig } from "@/lib/google/config";
 
 const SHEET_TITLES = ["Consultants", "Payment Plans", "Instalments", "Payments", "Notes"] as const;
@@ -67,7 +68,8 @@ async function writeSheet(
   });
 }
 
-async function loadMirrorRows() {
+/** The rows written to each mirror sheet (and the backup workbook), header row first. */
+export async function loadMirrorRows() {
   const today = todayISO();
   const [consultants, plans] = await Promise.all([
     prisma.consultant.findMany({ orderBy: { name: "asc" } }),
@@ -81,6 +83,8 @@ async function loadMirrorRows() {
             proofs: { select: { driveUrl: true } },
             recordedBy: { select: { name: true } },
             verifiedBy: { select: { name: true } },
+            // Reference-only entries, shown as text in the last column; never totalled.
+            actualPayments: { orderBy: [{ position: "asc" }, { createdAt: "asc" }] },
           },
         },
       },
@@ -158,6 +162,8 @@ async function loadMirrorRows() {
       "closedBy",
       "writtenOff",
       "updatedAt",
+      // Appended last so every earlier column keeps its position.
+      "actualPayments",
     ],
   ];
   const paymentRows: (string | number)[][] = [
@@ -189,6 +195,8 @@ async function loadMirrorRows() {
       "closureDate",
       "closedBy",
       "writtenOff",
+      // Appended last so every earlier column keeps its position.
+      "actualPayments",
     ],
   ];
 
@@ -221,6 +229,7 @@ async function loadMirrorRows() {
         today,
         waived: instalment.waived,
       });
+      const actualPayments = actualPaymentsText(instalment.actualPayments.map(toActualPaymentView));
       const record = [
         instalment.id,
         plan.id,
@@ -253,6 +262,7 @@ async function loadMirrorRows() {
         plan.closedBy?.name ?? "",
         money(instalment.waived ? Math.max(0, instalment.amountDueCents - instalment.amountReceivedCents) : 0),
         instalment.updatedAt.toISOString(),
+        actualPayments,
       ];
       instalmentRows.push(record);
       if (instalment.amountReceivedCents > 0 || instalment.dateReceived) {
@@ -284,6 +294,7 @@ async function loadMirrorRows() {
           plan.closureDate ? formatDateOnly(plan.closureDate) : "",
           plan.closedBy?.name ?? "",
           money(instalment.waived ? Math.max(0, instalment.amountDueCents - instalment.amountReceivedCents) : 0),
+          actualPayments,
         ]);
       }
     }

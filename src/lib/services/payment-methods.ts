@@ -6,16 +6,20 @@ import { paymentMethodCreateSchema, paymentMethodMoveSchema, paymentMethodUpdate
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 
-// The choices in the payment Method dropdown. "Instalment"."method" is plain text holding
-// the name a payment was saved with; it is not a foreign key. So renaming, turning off or
-// deleting a method never changes past payments, and usage is counted by exact name.
+// The choices in the payment Method dropdowns. "Instalment"."method" and
+// "ActualPayment"."method" are plain text holding the name a payment or an actual payment
+// entry was saved with; they are not foreign keys. So renaming, turning off or deleting a
+// method never changes past payments or entries, and usage is counted by exact name.
 
 export type PaymentMethodView = {
   id: string;
   name: string;
   active: boolean;
   sortOrder: number;
-  /** Payments (instalments) whose method is exactly this name. */
+  /**
+   * Payments (instalments) that use exactly this name: as the payment's own method or as the
+   * method of any of its actual payment entries. Each payment counts once.
+   */
   usageCount: number;
 };
 
@@ -48,7 +52,25 @@ function auditShape(row: MethodRow) {
 }
 
 async function usageOf(name: string, db: Db = prisma): Promise<number> {
-  return db.instalment.count({ where: { method: name } });
+  return db.instalment.count({
+    where: { OR: [{ method: name }, { actualPayments: { some: { method: name } } }] },
+  });
+}
+
+/**
+ * Usage of every stored method name in one query: the number of distinct payments
+ * (instalments) whose own method or any of whose actual payment entries has that name.
+ * UNION (not UNION ALL) drops repeated (name, payment) pairs, so each payment counts once.
+ */
+async function usageByName(db: Db = prisma): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<{ name: string; count: bigint }[]>`
+    SELECT "name", COUNT(*) AS "count" FROM (
+      SELECT "method" AS "name", "id" AS "instalmentId" FROM "Instalment" WHERE "method" IS NOT NULL
+      UNION
+      SELECT "method" AS "name", "instalmentId" FROM "ActualPayment" WHERE "method" IS NOT NULL
+    ) AS "used"
+    GROUP BY "name"`;
+  return new Map(rows.map((row) => [row.name, Number(row.count)]));
 }
 
 async function loadMethod(id: string, db: Db = prisma): Promise<MethodRow> {
@@ -103,18 +125,26 @@ export async function listActivePaymentMethodNames(): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-/** Every method (active or not) in display order, with how many payments use each. */
+/**
+ * Every method (active or not) in display order, with how many payments use each (as the
+ * payment's method or an actual payment entry's method).
+ */
 export async function listPaymentMethods(actor: ActorInput): Promise<PaymentMethodView[]> {
   // Both queries at once (one round trip): usage is counted for every stored method, and
   // only the names in the list are looked up below.
-  const [, [rows, groups]] = await loadAs(actor, "payment_method:manage", () =>
-    Promise.all([
-      prisma.paymentMethod.findMany({ select: methodSelect, orderBy: methodOrder }),
-      prisma.instalment.groupBy({ by: ["method"], where: { method: { not: null } }, _count: { _all: true } }),
-    ]),
+  const [, [rows, usage]] = await loadAs(actor, "payment_method:manage", () =>
+    Promise.all([prisma.paymentMethod.findMany({ select: methodSelect, orderBy: methodOrder }), usageByName()]),
   );
-  const usage = new Map(groups.map((group) => [group.method ?? "", group._count._all]));
   return rows.map((row) => toView(row, usage.get(row.name) ?? 0));
+}
+
+/**
+ * Active method names keyed by lowercase name, for checking many values at once (actual
+ * payment entries). Same matching as resolvePaymentMethod: case-insensitive, canonical value.
+ */
+export async function activePaymentMethodsByLowerName(db: Db = prisma): Promise<Map<string, string>> {
+  const rows = await db.paymentMethod.findMany({ where: { active: true }, select: { name: true } });
+  return new Map(rows.map((row) => [row.name.toLowerCase(), row.name]));
 }
 
 /**
@@ -175,9 +205,9 @@ export async function createPaymentMethod(actor: SessionUser, input: unknown): P
 }
 
 /**
- * Renames a method and/or turns it on or off. Renaming does NOT rewrite past payments:
- * instalments keep the method text they were saved with (so they stop counting towards
- * this method's usage), and they can still be edited and saved with that old text.
+ * Renames a method and/or turns it on or off. Renaming does NOT rewrite past payments or
+ * actual payment entries: they keep the method text they were saved with (so they stop
+ * counting towards this method's usage), and they can still be edited and saved with it.
  */
 export async function updatePaymentMethod(actor: SessionUser, id: string, input: unknown): Promise<PaymentMethodView> {
   assertCan(actor, "payment_method:manage");
@@ -262,7 +292,10 @@ function inUseMessage(count: number) {
   return `This method is used by ${count} payment${count === 1 ? "" : "s"}. Turn it off instead.`;
 }
 
-/** Deletes a method that no payment uses. Methods in use can only be turned off. */
+/**
+ * Deletes a method that no payment uses (neither as the payment's method nor as an actual
+ * payment entry's method). Methods in use can only be turned off.
+ */
 export async function deletePaymentMethod(actor: SessionUser, id: string): Promise<void> {
   assertCan(actor, "payment_method:manage");
   await withFriendlyErrors(() =>

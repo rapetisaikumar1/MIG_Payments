@@ -20,7 +20,7 @@ import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS, planStatusLabel, writeOffCents } from "@/lib/closure";
 import { formatMoney } from "@/lib/money";
-import { formatActualPayment } from "@/lib/actual-payments-client";
+import { groupActualAmount } from "@/lib/actual-payments-client";
 import { getConsultant } from "@/lib/queries";
 import { listActiveCurrencies } from "@/lib/services/currencies";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
@@ -301,7 +301,8 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               <Money cents={instalment.outstandingCents} currency={plan.currency} /> left
                             </span>
                           ) : null}
-                          {instalment.method ? ` · ${instalment.method}` : null}
+                          {/* Entry methods show on the "Paid as" line below; otherwise any legacy method. */}
+                          {!instalment.actualPayments.some((entry) => entry.method) && instalment.method ? ` · ${instalment.method}` : null}
                           {instalment.reference ? ` · ${instalment.reference}` : null}
                         </p>
                         <ActualPaidAs entries={instalment.actualPayments} />
@@ -380,7 +381,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             )}
                           </TableCell>
                           <TableCell>
-                            {instalment.method ?? <span className="text-subtle-foreground">—</span>}
+                            <MethodText instalment={instalment} />
                             {instalment.reference ? (
                               <span className="block max-w-32 truncate text-xs text-muted-foreground" title={instalment.reference}>
                                 {instalment.reference}
@@ -503,7 +504,26 @@ function VerificationCell({
 }
 
 /**
- * Saved actual payment entries as a muted line ("Paid as INR 50,000.00 · CAD 300.00"), nothing when
+ * The Method cell: the actual payment entries' methods (each once, in entry order), or the legacy
+ * instalment-level method when no entry has one. Null when neither is set.
+ */
+function paymentMethods(instalment: Pick<InstalmentView, "actualPayments" | "method">) {
+  const methods = [...new Set(instalment.actualPayments.map((entry) => entry.method).filter(Boolean))];
+  return methods.length ? methods.join(", ") : instalment.method;
+}
+
+function MethodText({ instalment }: { instalment: Pick<InstalmentView, "actualPayments" | "method"> }) {
+  const methods = paymentMethods(instalment);
+  if (!methods) return <span className="text-subtle-foreground">—</span>;
+  return (
+    <span className="block max-w-40 truncate" title={methods}>
+      {methods}
+    </span>
+  );
+}
+
+/**
+ * Saved actual payment entries as a muted line ("Paid as MIG USA USD 1,000.00 · CAD 300.00"), nothing when
  * there are none. Reference only: shown entry by entry, never summed or converted.
  */
 function ActualPaidAs({ entries, className }: { entries: InstalmentView["actualPayments"]; className?: string }) {
@@ -514,9 +534,15 @@ function ActualPaidAs({ entries, className }: { entries: InstalmentView["actualP
       {entries.map((entry, index) => (
         <span key={entry.id}>
           {index ? " " : null}
-          {/* The "·" stays with the entry before it, so a wrapped line never starts with one. */}
+          {/* Method and amount each wrap as a unit (in the narrow table column the method sits above
+              its amount); the "·" stays with the entry before it, so a wrapped line never starts with one. */}
+          {entry.method ? (
+            <>
+              <span className="inline-block max-w-full [overflow-wrap:anywhere]">{entry.method}</span>{" "}
+            </>
+          ) : null}
           <span className="tabular inline-block max-w-full [overflow-wrap:anywhere]">
-            {formatActualPayment(entry)}
+            {entry.currency} {groupActualAmount(entry.amount)}
             {index < entries.length - 1 ? <span className="text-subtle-foreground"> ·</span> : null}
           </span>
         </span>

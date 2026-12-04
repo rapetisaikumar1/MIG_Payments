@@ -4,7 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { formatDateOnly, monthRange, parseDateOnly, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS } from "@/lib/closure";
 import type { InstalmentStatus } from "@/lib/instalment-status";
-import { toConsultantView, toInstalmentView, toPlanView, type InstalmentView } from "@/lib/serialize";
+import {
+  actualPaymentsText,
+  toConsultantView,
+  toInstalmentView,
+  toPlanView,
+  type ActualPaymentView,
+  type InstalmentView,
+} from "@/lib/serialize";
 
 const proofInclude = {
   proofs: { orderBy: { createdAt: "asc" as const } },
@@ -17,8 +24,9 @@ const instalmentInclude = {
   ...proofInclude,
 } satisfies Prisma.InstalmentInclude;
 
-// Reference-only actual payment entries. Loaded only for the month list and the consultant
-// page (display); never by reports, exports, the overview, verification or sync.
+// Reference-only actual payment entries. Loaded for display only (the month list, the
+// consultant page, reports and their CSV, the verification queue); never added into any
+// amount, total, status or verification. The overview does not load them.
 const actualPaymentsInclude = {
   actualPayments: { orderBy: [{ position: "asc" as const }, { createdAt: "asc" as const }] },
 } satisfies Prisma.InstalmentInclude;
@@ -55,6 +63,11 @@ export type ReportRow = {
   closureDate: string | null;
   closedByName: string | null;
   writtenOffCents: number;
+  /**
+   * Reference-only actual payment entries, in display order (empty where the query does not
+   * load them, e.g. the overview). Display only: never part of any amount or total.
+   */
+  actualPayments: ActualPaymentView[];
 };
 
 // Proofs and recorder/verifier/closer are optional so callers that never show them
@@ -96,6 +109,7 @@ function toReportRow(row: ReportSource, today: string): ReportRow {
     closureDate: row.plan.closureDate ? formatDateOnly(row.plan.closureDate) : null,
     closedByName: row.plan.closedBy?.name ?? null,
     writtenOffCents: view.status === "WAIVED" ? view.outstandingCents : 0,
+    actualPayments: view.actualPayments,
   };
 }
 
@@ -284,8 +298,7 @@ export async function listMonthInstalments(month: string) {
       ...toReportRow(row, today),
       planStatus: row.plan.status,
       proofs: view.proofs,
-      // Reference only: not part of any amount or total on the page.
-      actualPayments: view.actualPayments,
+      // actualPayments (from toReportRow) are reference only: not part of any amount or total.
     };
   });
 }
@@ -360,7 +373,8 @@ export async function runReport(filters: ReportFilters) {
 
   const instalments = await prisma.instalment.findMany({
     where,
-    include: instalmentInclude,
+    // Entries are shown on each row (and in the CSV) only; the totals below never read them.
+    include: { ...instalmentInclude, ...actualPaymentsInclude },
     orderBy: [{ dueDate: "asc" }],
   });
 
@@ -427,6 +441,8 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
     "Closure date",
     "Closed by",
     "Written-off amount",
+    // Appended last so every earlier column keeps its position. Display only, never totalled.
+    "Actual payments",
   ];
   const lines = [headers.map(csvCell).join(",")];
   for (const row of rows) {
@@ -459,6 +475,7 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
         row.closureDate ?? "",
         row.closedByName ?? "",
         (row.writtenOffCents / 100).toFixed(2),
+        actualPaymentsText(row.actualPayments),
       ]
         .map(csvCell)
         .join(","),
@@ -496,6 +513,7 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
         "",
         "",
         (bucket.writtenOffCents / 100).toFixed(2),
+        "",
       ]
         .map(csvCell)
         .join(","),
@@ -539,7 +557,8 @@ export async function listVerificationQueue(filters: { status?: string; currency
           },
         },
       },
-      include: instalmentInclude,
+      // Entries are shown for reference only; verification never reads them.
+      include: { ...instalmentInclude, ...actualPaymentsInclude },
       orderBy: [{ recordedAt: "desc" }, { dueDate: "asc" }],
       take: 200,
     }),
