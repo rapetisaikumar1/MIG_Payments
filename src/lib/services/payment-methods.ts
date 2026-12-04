@@ -5,26 +5,42 @@ import { loadAs, type ActorInput, type SessionUser } from "@/lib/session-user";
 import { paymentMethodCreateSchema, paymentMethodMoveSchema, paymentMethodUpdateSchema } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
+import { activeCurrencyCodes } from "@/lib/services/currencies";
 
-// The choices in the payment Method dropdowns. "Instalment"."method" and
-// "ActualPayment"."method" are plain text holding the name a payment or an actual payment
-// entry was saved with; they are not foreign keys. So renaming, turning off or deleting a
-// method never changes past payments or entries, and usage is counted by exact name.
+// Accounts: the accounts payments are received into, shown as "Accounts" in the app. The
+// code, the "PaymentMethod" table, the permission id (payment_method:manage) and the API
+// paths (/api/payment-methods) keep their original "payment method" names.
+//
+// "Instalment"."method" and "ActualPayment"."method" are plain text holding the account name
+// a payment or an actual payment entry was saved with; they are not foreign keys. So
+// renaming, turning off or deleting an account never changes past payments or entries, and
+// usage is counted by exact name. Each account has a currency: the code of a currency from
+// the managed Currencies list (plain text, like "ActualPayment"."currency").
 
 export type PaymentMethodView = {
   id: string;
   name: string;
+  /**
+   * 3-letter code from the Currencies list. Required for every account the app creates;
+   * null only for a row from before accounts had a currency.
+   */
+  currency: string | null;
   active: boolean;
   sortOrder: number;
   /**
-   * Payments (instalments) that use exactly this name: as the payment's own method or as the
-   * method of any of its actual payment entries. Each payment counts once.
+   * Payments (instalments) that use exactly this name: as the payment's own account or as the
+   * account of any of its actual payment entries. Each payment counts once.
    */
   usageCount: number;
 };
 
-export const PAYMENT_METHOD_NAME_TAKEN_MESSAGE = "A payment method with that name already exists";
-export const PAYMENT_METHOD_NOT_IN_LIST_MESSAGE = "Choose a payment method from the list.";
+/** An entry in the account dropdowns. */
+export type AccountOption = { name: string; currency: string | null };
+
+export const PAYMENT_METHOD_NAME_TAKEN_MESSAGE = "An account with that name already exists";
+export const PAYMENT_METHOD_NOT_IN_LIST_MESSAGE = "Choose an account from the list.";
+export const ACCOUNT_CURRENCY_NOT_IN_LIST_MESSAGE = "Choose a currency from the list for the account";
+const ACCOUNT_NOT_FOUND_MESSAGE = "Account not found";
 
 /**
  * Prisma runs `equals` + `mode: "insensitive"` as ILIKE, so `%` and `_` in a name would act as
@@ -37,18 +53,23 @@ function literal(value: string): string {
 /** Gap between consecutive sortOrder values, so the order stays readable in the database. */
 const SORT_STEP = 10;
 
-const methodSelect = { id: true, name: true, active: true, sortOrder: true } satisfies Prisma.PaymentMethodSelect;
+const methodSelect = { id: true, name: true, currency: true, active: true, sortOrder: true } satisfies Prisma.PaymentMethodSelect;
 type MethodRow = Prisma.PaymentMethodGetPayload<{ select: typeof methodSelect }>;
 const methodOrder = [{ sortOrder: "asc" }, { name: "asc" }] satisfies Prisma.PaymentMethodOrderByWithRelationInput[];
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
 function toView(row: MethodRow, usageCount: number): PaymentMethodView {
-  return { id: row.id, name: row.name, active: row.active, sortOrder: row.sortOrder, usageCount };
+  return { id: row.id, name: row.name, currency: row.currency, active: row.active, sortOrder: row.sortOrder, usageCount };
 }
 
 function auditShape(row: MethodRow) {
-  return { name: row.name, active: row.active, sortOrder: row.sortOrder };
+  return { name: row.name, currency: row.currency, active: row.active, sortOrder: row.sortOrder };
+}
+
+/** A currency given to an account must be active in the Currencies list. */
+async function assertActiveCurrency(code: string, db: Db = prisma) {
+  if (!(await activeCurrencyCodes(db)).has(code)) throw new ValidationError(ACCOUNT_CURRENCY_NOT_IN_LIST_MESSAGE);
 }
 
 async function usageOf(name: string, db: Db = prisma): Promise<number> {
@@ -75,7 +96,7 @@ async function usageByName(db: Db = prisma): Promise<Map<string, number>> {
 
 async function loadMethod(id: string, db: Db = prisma): Promise<MethodRow> {
   const row = await db.paymentMethod.findUnique({ where: { id }, select: methodSelect });
-  if (!row) throw new NotFoundError("Payment method not found");
+  if (!row) throw new NotFoundError(ACCOUNT_NOT_FOUND_MESSAGE);
   return row;
 }
 
@@ -95,7 +116,7 @@ function friendlyWriteError(error: unknown): unknown {
     return new ValidationError(PAYMENT_METHOD_NAME_TAKEN_MESSAGE);
   }
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-    return new NotFoundError("Payment method not found");
+    return new NotFoundError(ACCOUNT_NOT_FOUND_MESSAGE);
   }
   return error;
 }
@@ -113,21 +134,29 @@ async function withFriendlyErrors<T>(work: () => Promise<T>): Promise<T> {
 // ---------------------------------------------------------------------------
 
 /**
- * Names for the payment Method dropdown: active methods in display order. No permission
- * check; only call it from server code that is already gated (e.g. pages that record payments).
+ * Choices for the account dropdowns: active accounts in display order, with their currency.
+ * No permission check; only call it from server code that is already gated (e.g. pages that
+ * record payments).
  */
-export async function listActivePaymentMethodNames(): Promise<string[]> {
-  const rows = await prisma.paymentMethod.findMany({
+export async function listActiveAccounts(): Promise<AccountOption[]> {
+  return prisma.paymentMethod.findMany({
     where: { active: true },
-    select: { name: true },
+    select: { name: true, currency: true },
     orderBy: methodOrder,
   });
-  return rows.map((row) => row.name);
 }
 
 /**
- * Every method (active or not) in display order, with how many payments use each (as the
- * payment's method or an actual payment entry's method).
+ * Names of the active accounts in display order (listActiveAccounts without currencies).
+ * No permission check; only call it from server code that is already gated.
+ */
+export async function listActivePaymentMethodNames(): Promise<string[]> {
+  return (await listActiveAccounts()).map((row) => row.name);
+}
+
+/**
+ * Every account (active or not) in display order, with how many payments use each (as the
+ * payment's account or an actual payment entry's account).
  */
 export async function listPaymentMethods(actor: ActorInput): Promise<PaymentMethodView[]> {
   // Both queries at once (one round trip): usage is counted for every stored method, and
@@ -174,16 +203,17 @@ export async function resolvePaymentMethod(
 // Writes (payment_method:manage)
 // ---------------------------------------------------------------------------
 
-/** Adds a method at the end of the list. */
+/** Adds an account (a name and an active currency) at the end of the list. */
 export async function createPaymentMethod(actor: SessionUser, input: unknown): Promise<PaymentMethodView> {
   assertCan(actor, "payment_method:manage");
   const data = paymentMethodCreateSchema.parse(input);
   await assertNameFree(data.name);
+  await assertActiveCurrency(data.currency);
   const created = await withFriendlyErrors(() =>
     prisma.$transaction(async (tx) => {
       const last = await tx.paymentMethod.aggregate({ _max: { sortOrder: true } });
       const created = await tx.paymentMethod.create({
-        data: { name: data.name, sortOrder: (last._max.sortOrder ?? 0) + SORT_STEP },
+        data: { name: data.name, currency: data.currency, sortOrder: (last._max.sortOrder ?? 0) + SORT_STEP },
         select: methodSelect,
       });
       await writeAudit(
@@ -192,7 +222,7 @@ export async function createPaymentMethod(actor: SessionUser, input: unknown): P
           action: "CREATE",
           entityType: "PaymentMethod",
           entityId: created.id,
-          summary: `Added payment method ${created.name}`,
+          summary: `Added account ${created.name} (${created.currency})`,
           after: auditShape(created),
         },
         tx,
@@ -200,14 +230,16 @@ export async function createPaymentMethod(actor: SessionUser, input: unknown): P
       return created;
     }),
   );
-  // Payments saved earlier with this exact text (e.g. a method that was deleted and re-added).
+  // Payments saved earlier with this exact text (e.g. an account that was deleted and re-added).
   return toView(created, await usageOf(created.name));
 }
 
 /**
- * Renames a method and/or turns it on or off. Renaming does NOT rewrite past payments or
- * actual payment entries: they keep the method text they were saved with (so they stop
- * counting towards this method's usage), and they can still be edited and saved with it.
+ * Renames an account, changes its currency and/or turns it on or off. A new currency must be
+ * active in the Currencies list (the current one is accepted unchanged even if since turned
+ * off), and a currency can never be removed. Renaming does NOT rewrite past payments or
+ * actual payment entries: they keep the account name they were saved with (so they stop
+ * counting towards this account's usage), and they can still be edited and saved with it.
  */
 export async function updatePaymentMethod(actor: SessionUser, id: string, input: unknown): Promise<PaymentMethodView> {
   assertCan(actor, "payment_method:manage");
@@ -216,14 +248,23 @@ export async function updatePaymentMethod(actor: SessionUser, id: string, input:
 
   const name = data.name !== undefined && data.name !== existing.name ? data.name : undefined;
   if (name !== undefined && name.toLowerCase() !== existing.name.toLowerCase()) await assertNameFree(name, id);
+  const currency = data.currency !== undefined && data.currency !== existing.currency ? data.currency : undefined;
+  if (currency !== undefined) await assertActiveCurrency(currency);
   const active = data.active !== undefined && data.active !== existing.active ? data.active : undefined;
-  if (name === undefined && active === undefined) return toView(existing, await usageOf(existing.name));
+  if (name === undefined && currency === undefined && active === undefined) {
+    return toView(existing, await usageOf(existing.name));
+  }
 
   const updated = await withFriendlyErrors(() =>
     prisma.$transaction(async (tx) => {
-      const updated = await tx.paymentMethod.update({ where: { id }, data: { name, active }, select: methodSelect });
+      const updated = await tx.paymentMethod.update({ where: { id }, data: { name, currency, active }, select: methodSelect });
       const changes = [
         name !== undefined ? `renamed to ${updated.name}` : null,
+        currency !== undefined
+          ? existing.currency
+            ? `currency changed from ${existing.currency} to ${updated.currency}`
+            : `currency set to ${updated.currency}`
+          : null,
         active === true ? "turned on" : null,
         active === false ? "turned off" : null,
       ].filter(Boolean);
@@ -233,7 +274,7 @@ export async function updatePaymentMethod(actor: SessionUser, id: string, input:
           action: "UPDATE",
           entityType: "PaymentMethod",
           entityId: id,
-          summary: `Updated payment method ${existing.name}: ${changes.join("; ")}`,
+          summary: `Updated account ${existing.name}: ${changes.join("; ")}`,
           before: auditShape(existing),
           after: auditShape(updated),
         },
@@ -245,7 +286,7 @@ export async function updatePaymentMethod(actor: SessionUser, id: string, input:
   return toView(updated, await usageOf(updated.name));
 }
 
-/** Moves a method one place up or down in the dropdown order. No-op at either end. */
+/** Moves an account one place up or down in the dropdown order. No-op at either end. */
 export async function movePaymentMethod(actor: SessionUser, id: string, direction: "up" | "down"): Promise<void> {
   assertCan(actor, "payment_method:manage");
   const { direction: dir } = paymentMethodMoveSchema.parse({ direction });
@@ -255,7 +296,7 @@ export async function movePaymentMethod(actor: SessionUser, id: string, directio
       await tx.$executeRaw`SELECT 1 FROM "PaymentMethod" FOR UPDATE`;
       const rows = await tx.paymentMethod.findMany({ select: methodSelect, orderBy: methodOrder });
       const index = rows.findIndex((row) => row.id === id);
-      if (index === -1) throw new NotFoundError("Payment method not found");
+      if (index === -1) throw new NotFoundError(ACCOUNT_NOT_FOUND_MESSAGE);
       const target = dir === "up" ? index - 1 : index + 1;
       if (target < 0 || target >= rows.length) return;
 
@@ -278,7 +319,7 @@ export async function movePaymentMethod(actor: SessionUser, id: string, directio
           action: "UPDATE",
           entityType: "PaymentMethod",
           entityId: id,
-          summary: `Moved payment method ${moved.name} ${dir} (${dir === "up" ? "above" : "below"} ${neighbour.name})`,
+          summary: `Moved account ${moved.name} ${dir} (${dir === "up" ? "above" : "below"} ${neighbour.name})`,
           before: { order: rows.map((row) => row.name) },
           after: { order: ordered.map((row) => row.name) },
         },
@@ -289,12 +330,12 @@ export async function movePaymentMethod(actor: SessionUser, id: string, directio
 }
 
 function inUseMessage(count: number) {
-  return `This method is used by ${count} payment${count === 1 ? "" : "s"}. Turn it off instead.`;
+  return `This account is used by ${count} payment${count === 1 ? "" : "s"}. Turn it off instead.`;
 }
 
 /**
- * Deletes a method that no payment uses (neither as the payment's method nor as an actual
- * payment entry's method). Methods in use can only be turned off.
+ * Deletes an account that no payment uses (neither as the payment's account nor as an actual
+ * payment entry's account). Accounts in use can only be turned off.
  */
 export async function deletePaymentMethod(actor: SessionUser, id: string): Promise<void> {
   assertCan(actor, "payment_method:manage");
@@ -310,7 +351,7 @@ export async function deletePaymentMethod(actor: SessionUser, id: string): Promi
           action: "DELETE",
           entityType: "PaymentMethod",
           entityId: id,
-          summary: `Deleted payment method ${existing.name}`,
+          summary: `Deleted account ${existing.name}`,
           before: auditShape(existing),
         },
         tx,

@@ -124,13 +124,13 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
   },
   {
     key: "payment_methods",
-    label: "Payment methods",
-    description: "The choices in the payment Method dropdown.",
+    label: "Accounts",
+    description: "The accounts payments are received into.",
     actions: [
       {
         action: "payment_method:manage",
-        label: "Manage payment methods",
-        description: "Add, rename, reorder, turn off and delete payment methods.",
+        label: "Manage accounts",
+        description: "Add, rename, reorder, turn off and delete accounts.",
       },
     ],
   },
@@ -332,7 +332,7 @@ const PAGE_ACCESS: readonly { path: string; action: Action }[] = [
   { path: "/users", action: "user:view" },
   { path: "/roles", action: "role:view" },
   { path: "/sync", action: "sync:run" },
-  { path: "/payment-methods", action: "payment_method:manage" },
+  { path: "/accounts", action: "payment_method:manage" },
   { path: "/currencies", action: "currency:manage" },
 ];
 export const ACCOUNT_PATH = "/account/password";

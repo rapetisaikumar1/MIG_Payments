@@ -2,7 +2,8 @@ import { handleError, json } from "@/lib/http";
 import { requirePermission } from "@/lib/session";
 import { createPaymentMethod, listPaymentMethods } from "@/lib/services/payment-methods";
 
-// GET /api/payment-methods -> PaymentMethodView[] (every method, in dropdown order)
+// Accounts (internally "payment methods"; the paths keep that name).
+// GET /api/payment-methods -> PaymentMethodView[] (every account, in dropdown order)
 export async function GET() {
   try {
     const actor = await requirePermission("payment_method:manage");
@@ -12,7 +13,8 @@ export async function GET() {
   }
 }
 
-// POST /api/payment-methods { name } -> 201 PaymentMethodView (added at the end of the list)
+// POST /api/payment-methods { name, currency } -> 201 PaymentMethodView (added at the end of the list;
+// currency must be an active code from the Currencies list)
 export async function POST(request: Request) {
   try {
     const actor = await requirePermission("payment_method:manage");

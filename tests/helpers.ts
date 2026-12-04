@@ -10,9 +10,10 @@ export type TestUser = SessionUser & { sessionVersion: number; active: boolean }
 
 /**
  * Empties every data table and puts the roles back to the migration's state: custom roles
- * deleted, system roles restored to their default name/description/permissions. Payment
- * methods are restored to the migration's seven defaults, currencies (for actual payment
- * entries) to the actual_payments migration's five.
+ * deleted, system roles restored to their default name/description/permissions. Accounts
+ * (the PaymentMethod table) are set to the TEST_ACCOUNTS fixtures (the accounts migration
+ * leaves the table empty), currencies (for actual payment entries) to the actual_payments
+ * migration's five.
  * TRUNCATE skips row triggers, so the last-Super-Admin guard does not get in the way.
  */
 export async function resetDb() {
@@ -27,10 +28,10 @@ export async function resetDb() {
       data: { name: role.name, description: role.description, permissions: [...role.permissions] },
     });
   }
-  // Payment methods back to the list the payment_methods migration inserts.
+  // Accounts: the test fixtures, each with a currency.
   await prisma.paymentMethod.deleteMany({});
   await prisma.paymentMethod.createMany({
-    data: DEFAULT_PAYMENT_METHODS.map((method, index) => ({ ...method, active: true, sortOrder: (index + 1) * 10 })),
+    data: TEST_ACCOUNTS.map((account, index) => ({ ...account, active: true, sortOrder: (index + 1) * 10 })),
   });
   // Currencies back to the list the actual_payments migration inserts.
   await prisma.paymentCurrency.deleteMany({});
@@ -48,15 +49,19 @@ export const DEFAULT_CURRENCIES = [
   { id: "cur_gbp", code: "GBP", name: "British pound" },
 ] as const;
 
-/** The payment methods the payment_methods migration inserts, in order. */
-export const DEFAULT_PAYMENT_METHODS = [
-  { id: "pm_eft", name: "EFT" },
-  { id: "pm_wire", name: "Wire" },
-  { id: "pm_cheque", name: "Cheque" },
-  { id: "pm_bank_transfer", name: "Bank transfer" },
-  { id: "pm_interac", name: "Interac" },
-  { id: "pm_cash", name: "Cash" },
-  { id: "pm_other", name: "Other" },
+/**
+ * Accounts every test starts with, in order. Test fixtures only: the accounts migration
+ * deletes every configured account, so a migrated database starts with none. The names are
+ * the former payment methods, which the existing tests record payments and entries with.
+ */
+export const TEST_ACCOUNTS = [
+  { id: "pm_eft", name: "EFT", currency: "CAD" },
+  { id: "pm_wire", name: "Wire", currency: "USD" },
+  { id: "pm_cheque", name: "Cheque", currency: "CAD" },
+  { id: "pm_bank_transfer", name: "Bank transfer", currency: "INR" },
+  { id: "pm_interac", name: "Interac", currency: "CAD" },
+  { id: "pm_cash", name: "Cash", currency: "USD" },
+  { id: "pm_other", name: "Other", currency: "USD" },
 ] as const;
 
 export async function systemRole(key: SystemRoleKey) {

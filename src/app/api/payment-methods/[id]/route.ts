@@ -4,7 +4,8 @@ import { deletePaymentMethod, updatePaymentMethod } from "@/lib/services/payment
 
 type Context = { params: Promise<{ id: string }> };
 
-// PATCH /api/payment-methods/:id { name?, active? } -> PaymentMethodView
+// PATCH /api/payment-methods/:id { name?, currency?, active? } -> PaymentMethodView (currency: the
+// current code unchanged or an active code; it can never be removed)
 export async function PATCH(request: Request, context: Context) {
   try {
     const { id } = await context.params;

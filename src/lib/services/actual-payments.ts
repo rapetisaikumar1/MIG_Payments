@@ -10,9 +10,9 @@ import { activeCurrencyCodes } from "@/lib/services/currencies";
 import { activePaymentMethodsByLowerName } from "@/lib/services/payment-methods";
 import { afterWrite } from "@/lib/google/sync";
 
-// Actual payment entries: what was actually paid for an instalment (a payment method, any
+// Actual payment entries: what was actually paid for an instalment (an account, any
 // currency, any number of entries), kept as REFERENCE INFORMATION ONLY. Nothing here reads
-// or writes the instalment's amounts, method, reference, notes, status, verification,
+// or writes the instalment's amounts, account (method), reference, notes, status, verification,
 // recorder or any other field, and no amount, total, status or verification ever reads these
 // rows. Saving entries never sends a payment back for verification. Reports, the CSV export
 // and the Google Sheets mirror display the entries as text, so a save that changes anything
@@ -50,7 +50,7 @@ export function parseActualAmount(value: string, position = 1): Prisma.Decimal {
 type EntryContent = { method: string | null; currency: string; amount: Prisma.Decimal };
 
 /**
- * "MIG USA · INR 50,000.00": the method (left out when the entry has none), then the code and
+ * "MIG USA · INR 50,000.00": the account (left out when the entry has none), then the code and
  * the amount with thousands separators and two decimals.
  */
 function describe(entry: EntryContent) {
@@ -63,7 +63,7 @@ function auditShape(entry: EntryContent) {
   return { method: entry.method, currency: entry.currency, amount: entry.amount.toFixed(2) };
 }
 
-const METHOD_HELP = "choose a method from the list";
+const METHOD_HELP = "choose an account from the list";
 
 const entryOrder = [{ position: "asc" }, { createdAt: "asc" }] satisfies Prisma.ActualPaymentOrderByWithRelationInput[];
 
@@ -127,10 +127,10 @@ export async function saveActualPayments(
       if (!active.has(entry.currency) && row?.currency !== entry.currency) {
         throw new ValidationError(`Actual payment ${index + 1}: choose a currency from the list`);
       }
-      // The method this same entry was saved with, unchanged (even if since turned off or
-      // renamed, or none on an entry saved before entries had a method); otherwise an active
-      // method, matched case-insensitively and stored with its canonical spelling. A new
-      // entry always needs an active method.
+      // The account this same entry was saved with, unchanged (even if since turned off,
+      // renamed or deleted, or none on an entry saved before entries had an account);
+      // otherwise an active account, matched case-insensitively and stored with its canonical
+      // spelling. A new entry always needs an active account.
       let method: string | null;
       if (row && entry.method === row.method) {
         method = row.method;

@@ -380,8 +380,8 @@ describe("saveActualPayments", () => {
       saveActualPayments(staff, first.id, {
         entries: [{ id: usd.id, method: "MIG USA", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
       }),
-    ).rejects.toThrow("Actual payment 1: choose a method from the list"); // not in the list yet
-    await prisma.paymentMethod.create({ data: { name: "MIG USA", sortOrder: 80 } });
+    ).rejects.toThrow("Actual payment 1: choose an account from the list"); // not in the list yet
+    await prisma.paymentMethod.create({ data: { name: "MIG USA", currency: "USD", sortOrder: 80 } });
     await saveActualPayments(staff, first.id, {
       entries: [{ id: usd.id, method: "mig usa", currency: "USD", amount: "1" }, { id: eur.id, method: "EFT", currency: "EUR", amount: "600" }],
     });
@@ -522,7 +522,7 @@ describe("saveActualPayments", () => {
 
     const noMethod = await call({ entries: [{ method: "", currency: "INR", amount: "1" }] });
     expect(noMethod.status).toBe(400);
-    expect(await noMethod.json()).toEqual({ error: "Actual payment 1: choose a method from the list" });
+    expect(await noMethod.json()).toEqual({ error: "Actual payment 1: choose an account from the list" });
 
     const bad = await call({ entries: [{ method: "EFT", currency: "XYZ", amount: "1" }] });
     expect(bad.status).toBe(400);
@@ -633,31 +633,31 @@ describe("reference only", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Each entry's own payment method
+// Each entry's own account
 // ---------------------------------------------------------------------------
 
-describe("actual payment methods", () => {
-  it("requires an active method from the list for every new entry", async () => {
+describe("actual payment accounts", () => {
+  it("requires an active account from the list for every new entry", async () => {
     const { staff, first } = await setup("method-new");
     for (const [entries, message] of [
-      [[{ currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
-      [[{ method: null, currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
-      [[{ method: "   ", currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+      [[{ currency: "INR", amount: "1" }], "Actual payment 1: choose an account from the list"],
+      [[{ method: null, currency: "INR", amount: "1" }], "Actual payment 1: choose an account from the list"],
+      [[{ method: "   ", currency: "INR", amount: "1" }], "Actual payment 1: choose an account from the list"],
       [
         [
           { method: "EFT", currency: "INR", amount: "1" },
           { method: "Bitcoin", currency: "INR", amount: "1" },
         ],
-        "Actual payment 2: choose a method from the list",
+        "Actual payment 2: choose an account from the list",
       ],
       // LIKE wildcards are not wildcards here.
-      [[{ method: "E%", currency: "INR", amount: "1" }], "Actual payment 1: choose a method from the list"],
+      [[{ method: "E%", currency: "INR", amount: "1" }], "Actual payment 1: choose an account from the list"],
     ] as const) {
       await expect(saveActualPayments(staff, first.id, { entries })).rejects.toThrow(message);
     }
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ method: "x".repeat(41), currency: "INR", amount: "1" }] }),
-    ).rejects.toThrow("Choose a method from the list");
+    ).rejects.toThrow("Choose an account from the list");
     expect(await entriesOf(first.id)).toHaveLength(0);
     expect(await apAudit(first.id)).toHaveLength(0);
 
@@ -679,7 +679,7 @@ describe("actual payment methods", () => {
           { method: "Cheque", currency: "USD", amount: "5" },
         ],
       }),
-    ).rejects.toThrow("Actual payment 2: choose a method from the list");
+    ).rejects.toThrow("Actual payment 2: choose an account from the list");
 
     // Kept as stored while the amount is edited.
     expect(await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] })).toEqual([
@@ -688,18 +688,18 @@ describe("actual payment methods", () => {
     // A different spelling of a turned-off method is not "unchanged".
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "cheque", currency: "USD", amount: "12" }] }),
-    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    ).rejects.toThrow("Actual payment 1: choose an account from the list");
     // An entry that has a method cannot be cleared.
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "", currency: "USD", amount: "12" }] }),
-    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    ).rejects.toThrow("Actual payment 1: choose an account from the list");
 
     // Switching to an active method works; switching back to the turned-off one does not.
     const [switched] = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "wire", currency: "USD", amount: "12" }] });
     expect(switched.method).toBe("Wire");
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: kept.id, method: "Cheque", currency: "USD", amount: "12" }] }),
-    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    ).rejects.toThrow("Actual payment 1: choose an account from the list");
   });
 
   it("keeps the old name on entries when a method is renamed, and still accepts it for them", async () => {
@@ -712,7 +712,7 @@ describe("actual payment methods", () => {
       { id: kept.id, method: "Interac", currency: "CAD", amount: "11.00" },
     ]);
     await expect(saveActualPayments(staff, first.id, { entries: [{ method: "Interac", currency: "CAD", amount: "1" }] })).rejects.toThrow(
-      "Actual payment 1: choose a method from the list",
+      "Actual payment 1: choose an account from the list",
     );
   });
 
@@ -741,7 +741,7 @@ describe("actual payment methods", () => {
     // Giving it a method must use the list.
     await expect(
       saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "Venmo", currency: "INR", amount: "600" }] }),
-    ).rejects.toThrow("Actual payment 1: choose a method from the list");
+    ).rejects.toThrow("Actual payment 1: choose an account from the list");
     const [given] = await saveActualPayments(staff, first.id, { entries: [{ id: legacy.id, method: "EFT", currency: "INR", amount: "600" }] });
     expect(given.method).toBe("EFT");
     expect((await apAudit(first.id)).at(-1)?.summary).toBe(
@@ -794,7 +794,7 @@ describe("actual payment methods", () => {
     // Only an entry uses Cash.
     await saveActualPayments(staff, first.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
     expect((await usage()).Cash).toBe(1);
-    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This method is used by 1 payment. Turn it off instead.");
+    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This account is used by 1 payment. Turn it off instead.");
 
     // A payment counts once however many of its entries (and its own method) use the name.
     await recordPayment(staff, first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "Cash" });
@@ -806,7 +806,7 @@ describe("actual payment methods", () => {
     });
     await saveActualPayments(staff, second.id, { entries: [{ method: "Cash", currency: "INR", amount: "1" }] });
     expect((await usage()).Cash).toBe(2);
-    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This method is used by 2 payments. Turn it off instead.");
+    await expect(deletePaymentMethod(superAdmin, "pm_cash")).rejects.toThrow("This account is used by 2 payments. Turn it off instead.");
     expect((await updatePaymentMethod(superAdmin, "pm_cash", { active: false })).usageCount).toBe(2);
     expect((await usage()).Wire).toBe(0);
 
@@ -883,7 +883,7 @@ describe("exports show the entries in one appended column", () => {
     "Amount received",
     "Outstanding",
     "Date received",
-    "Method",
+    "Account",
     "Reference",
     "Status",
     "Notes",
@@ -906,7 +906,7 @@ describe("exports show the entries in one appended column", () => {
   async function withEntries(prefix: string) {
     const ctx = await setup(prefix);
     await recordPayment(ctx.staff, ctx.first.id, { amountReceived: "1000", dateReceived: "2026-03-02", method: "EFT" });
-    await prisma.paymentMethod.create({ data: { name: "MIG USA", sortOrder: 80 } });
+    await prisma.paymentMethod.create({ data: { name: "MIG USA", currency: "USD", sortOrder: 80 } });
     const legacy = await prisma.actualPayment.create({ data: { instalmentId: ctx.first.id, currency: "INR", amount: "500" } });
     await saveActualPayments(ctx.staff, ctx.first.id, {
       entries: [
@@ -949,7 +949,10 @@ describe("exports show the entries in one appended column", () => {
     const payment = paymentRows.find((row) => row[0] === first.id)!;
     expect(payment).toHaveLength(28);
     expect(payment.at(-1)).toBe(TEXT);
-    // Existing columns keep their positions (method, amountReceived).
+    // Existing columns keep their positions (account, amountReceived); the method column is
+    // headed "account" now, in the same place.
+    expect(paymentRows[0][11]).toBe("account");
+    expect(instalmentRows[0][14]).toBe("account");
     expect(payment[11]).toBe("EFT");
     expect(payment[9]).toBe("1000.00");
   });

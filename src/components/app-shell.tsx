@@ -86,7 +86,7 @@ function buildNav(pendingVerification: number): NavGroup[] {
       items: [
         { href: "/users", label: "Users", icon: UserCog, action: "user:view" },
         { href: "/roles", label: "Roles", icon: ShieldCheck, action: "role:view" },
-        { href: "/payment-methods", label: "Payment methods", icon: Wallet, action: "payment_method:manage" },
+        { href: "/accounts", label: "Accounts", icon: Wallet, action: "payment_method:manage" },
         { href: "/currencies", label: "Currencies", icon: Coins, action: "currency:manage" },
         { href: "/sync", label: "Google Sync", icon: RefreshCw, action: "sync:run" },
       ],

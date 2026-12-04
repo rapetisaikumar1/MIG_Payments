@@ -125,21 +125,34 @@ export const roleUpdateSchema = z
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
 
-// Payment methods (the choices in the payment Method dropdown). 40 characters matches
-// what "Instalment"."method" has always accepted (paymentSchema.method).
+// Accounts (the accounts payments are received into; internally still "payment methods").
+// 40 characters matches what "Instalment"."method" has always accepted (paymentSchema.method).
 const paymentMethodNameSchema = z
-  .string({ error: "Enter a name for the payment method" })
+  .string({ error: "Enter a name for the account" })
   .trim()
-  .min(1, "Enter a name for the payment method")
-  .max(40, "Payment method names can be at most 40 characters");
+  .min(1, "Enter a name for the account")
+  .max(40, "Account names can be at most 40 characters");
+
+export const ACCOUNT_CURRENCY_REQUIRED_MESSAGE = "Choose a currency for the account";
+
+// A code from the managed Currencies list; which codes are allowed is checked by the service.
+const paymentMethodCurrencySchema = z
+  .string({ error: ACCOUNT_CURRENCY_REQUIRED_MESSAGE })
+  .trim()
+  .toUpperCase()
+  .min(1, ACCOUNT_CURRENCY_REQUIRED_MESSAGE)
+  .max(10, "Choose a currency from the list");
 
 export const paymentMethodCreateSchema = z.strictObject({
   name: paymentMethodNameSchema,
+  currency: paymentMethodCurrencySchema,
 });
 
 export const paymentMethodUpdateSchema = z
   .strictObject({
     name: paymentMethodNameSchema.optional(),
+    // Optional, but never null or blank: an account cannot be left without a currency.
+    currency: paymentMethodCurrencySchema.optional(),
     active: z.boolean().optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), "Nothing to update");
@@ -183,18 +196,18 @@ export const MAX_ACTUAL_PAYMENTS = 20;
 // Actual payment entries for one instalment (reference-only; never used in any calculation).
 // The whole list is sent on every save. Amounts are text ("50,000.00"); the service parses them.
 // Unknown keys (e.g. a client-side row key) are ignored; id may be omitted or null for new rows.
-// method is a name from the Payment methods list; blank or null reads as "no method", which
-// the service accepts only for an existing entry that has none (saved before entries had
-// their own method). Which names are allowed is checked by the service against the list.
+// method is the name of an account from the Accounts list; blank or null reads as "no
+// account", which the service accepts only for an existing entry that has none (saved before
+// entries had their own account). Which names are allowed is checked by the service.
 export const actualPaymentsSchema = z.object({
   entries: z
     .array(
       z.object({
         id: z.string().trim().min(1).max(64).nullish(),
         method: z
-          .string({ error: "Choose a method for each actual payment" })
+          .string({ error: "Choose an account for each actual payment" })
           .trim()
-          .max(40, "Choose a method from the list")
+          .max(40, "Choose an account from the list")
           .nullish()
           .transform((value) => value || null),
         currency: z

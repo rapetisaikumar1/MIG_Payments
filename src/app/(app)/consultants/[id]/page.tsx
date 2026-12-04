@@ -23,7 +23,7 @@ import { formatMoney } from "@/lib/money";
 import { groupActualAmount } from "@/lib/actual-payments-client";
 import { getConsultant } from "@/lib/queries";
 import { listActiveCurrencies } from "@/lib/services/currencies";
-import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
+import { listActiveAccounts } from "@/lib/services/payment-methods";
 import type { InstalmentView } from "@/lib/serialize";
 import { can } from "@/lib/permissions";
 import { getSession, loadEarly, requirePagePermission } from "@/lib/session";
@@ -43,10 +43,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ConsultantPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // Loaded alongside the session check; used only once the check has passed.
-  const pageLoad = loadEarly(Promise.all([getConsultant(id), listActivePaymentMethodNames(), listActiveCurrencies()]));
+  const pageLoad = loadEarly(Promise.all([getConsultant(id), listActiveAccounts(), listActiveCurrencies()]));
   const user = await requirePagePermission("consultant:view");
-  const [consultant, methods, currencies] = await pageLoad;
+  const [consultant, accounts, currencies] = await pageLoad;
   if (!consultant) notFound();
+  const methods = accounts.map((account) => account.name);
+  // Account name → its currency: picking an account in an actual payment prefills an empty Currency.
+  const accountCurrencies = Object.fromEntries(
+    accounts.flatMap((account) => (account.currency ? [[account.name, account.currency]] : [])),
+  );
   const canEdit = user ? can(user, "consultant:edit") : false;
   const canPlan = user ? can(user, "plan:create") : false;
   // An archived consultant's payments and schedules are read-only (the server refuses both),
@@ -301,7 +306,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               <Money cents={instalment.outstandingCents} currency={plan.currency} /> left
                             </span>
                           ) : null}
-                          {/* Entry methods show on the "Paid as" line below; otherwise any legacy method. */}
+                          {/* Entry accounts show on the "Paid as" line below; otherwise any legacy method (account). */}
                           {!instalment.actualPayments.some((entry) => entry.method) && instalment.method ? ` · ${instalment.method}` : null}
                           {instalment.reference ? ` · ${instalment.reference}` : null}
                         </p>
@@ -314,7 +319,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             {canUpdate(instalment) ? (
                               <>
                                 {attachButton(instalment)}
-                                <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} currencies={currencies} instalment={instalment} />
+                                <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} accountCurrencies={accountCurrencies} currencies={currencies} instalment={instalment} />
                               </>
                             ) : null}
                           </div>
@@ -334,7 +339,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                         <TableHead className="text-right">Received</TableHead>
                         <TableHead className="text-right tabular">Left to pay</TableHead>
                         <TableHead>Date received</TableHead>
-                        <TableHead>Method</TableHead>
+                        <TableHead>Account</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Verification</TableHead>
                         <TableHead>Proof</TableHead>
@@ -425,6 +430,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                                   consultantName={consultant.name}
                                   today={today}
                                   methods={methods}
+                                  accountCurrencies={accountCurrencies}
                                   currencies={currencies}
                                   instalment={instalment}
                                 />
@@ -504,7 +510,7 @@ function VerificationCell({
 }
 
 /**
- * The Method cell: the actual payment entries' methods (each once, in entry order), or the legacy
+ * The Account cell: the actual payment entries' accounts (methods) (each once, in entry order), or the legacy
  * instalment-level method when no entry has one. Null when neither is set.
  */
 function paymentMethods(instalment: Pick<InstalmentView, "actualPayments" | "method">) {

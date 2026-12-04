@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
   createPaymentMethod,
   deletePaymentMethod,
+  listActiveAccounts,
   listActivePaymentMethodNames,
   listPaymentMethods,
   movePaymentMethod,
@@ -12,12 +15,12 @@ import {
 import { createConsultant } from "@/lib/services/consultants";
 import { createPlan } from "@/lib/services/plans";
 import { recordPayment } from "@/lib/services/payments";
+import { saveActualPayments } from "@/lib/services/actual-payments";
 import { GET as listRoute, POST as createRoute } from "@/app/api/payment-methods/route";
 import { DELETE as deleteRoute, PATCH as patchRoute } from "@/app/api/payment-methods/[id]/route";
 import { POST as moveRoute } from "@/app/api/payment-methods/[id]/move/route";
 import {
   asActor,
-  DEFAULT_PAYMENT_METHODS,
   jsonRequest,
   makeRole,
   makeUser,
@@ -25,6 +28,7 @@ import {
   resetDb,
   setToken,
   signInAs,
+  TEST_ACCOUNTS,
 } from "./helpers";
 
 vi.mock("next/headers", () => ({
@@ -43,7 +47,7 @@ beforeEach(async () => {
   setToken(undefined);
 });
 
-const DEFAULT_NAMES = DEFAULT_PAYMENT_METHODS.map((method) => method.name);
+const DEFAULT_NAMES = TEST_ACCOUNTS.map((account) => account.name);
 
 async function superAdmin(email = "pm-super@example.com") {
   return asActor(await makeUser("SUPER_ADMIN", email));
@@ -61,12 +65,59 @@ async function planWith(actor: ReturnType<typeof asActor>, count = 3) {
   });
 }
 
+const ACCOUNTS_MIGRATION = "prisma/migrations/20261207120000_accounts/migration.sql";
+
 describe("migration", () => {
-  it("inserts the previous fixed list, active and in order", async () => {
-    const rows = await prisma.paymentMethod.findMany({ orderBy: { sortOrder: "asc" } });
-    expect(rows.map((row) => row.name)).toEqual(DEFAULT_NAMES);
-    expect(rows.every((row) => row.active)).toBe(true);
-    expect(await listActivePaymentMethodNames()).toEqual(DEFAULT_NAMES);
+  it("accounts migration: removes every configured account; payment and entry names stay", async () => {
+    const admin = await superAdmin();
+    const plan = await planWith(admin, 3);
+    const [first, second, third] = plan.instalments;
+    await recordPayment(admin, first.id, { amountReceivedCents: 10_000, dateReceived: "2026-01-02", method: "EFT" });
+    await recordPayment(admin, second.id, { amountReceivedCents: 10_000, dateReceived: "2026-02-02", method: "Cheque" });
+    const [entry] = await saveActualPayments(admin, first.id, { entries: [{ method: "Wire", currency: "USD", amount: "100" }] });
+    await saveActualPayments(admin, second.id, { entries: [{ method: "Cash", currency: "INR", amount: "5" }] });
+    const instalmentsBefore = await prisma.instalment.findMany({ orderBy: { id: "asc" } });
+    const entriesBefore = await prisma.actualPayment.findMany({ orderBy: { id: "asc" } });
+
+    // The migration changes no other table: no statement (comments aside) names one.
+    const sql = readFileSync(path.join(process.cwd(), ACCOUNTS_MIGRATION), "utf8");
+    const statements = sql.replace(/--.*$/gm, "");
+    expect(statements).not.toMatch(/"Instalment"|"ActualPayment"|"PaymentCurrency"/);
+    // Run the migration's own DELETE statement.
+    const remove = /DELETE FROM "PaymentMethod"[\s\S]*?;/.exec(statements)?.[0];
+    expect(remove).toBeTruthy();
+    await prisma.$executeRawUnsafe(remove!);
+
+    expect(await prisma.paymentMethod.count()).toBe(0);
+    expect(await listActiveAccounts()).toEqual([]);
+    expect(await listActivePaymentMethodNames()).toEqual([]);
+    expect(await prisma.instalment.findMany({ orderBy: { id: "asc" } })).toEqual(instalmentsBefore);
+    expect(await prisma.actualPayment.findMany({ orderBy: { id: "asc" } })).toEqual(entriesBefore);
+    expect(instalmentsBefore.find((row) => row.id === first.id)?.method).toBe("EFT");
+    expect(entriesBefore.find((row) => row.id === entry.id)?.method).toBe("Wire");
+
+    // Saved payments and entries keep their names and can still be saved unchanged;
+    // nothing new can use a name that is no longer an account.
+    expect(await saveActualPayments(admin, first.id, { entries: [{ id: entry.id, method: "Wire", currency: "USD", amount: "120" }] })).toEqual([
+      { id: entry.id, method: "Wire", currency: "USD", amount: "120.00" },
+    ]);
+    await expect(saveActualPayments(admin, third.id, { entries: [{ method: "Wire", currency: "USD", amount: "1" }] })).rejects.toThrow(
+      "Actual payment 1: choose an account from the list",
+    );
+    await expect(
+      recordPayment(admin, third.id, { amountReceivedCents: 10_000, dateReceived: "2026-03-02", method: "EFT" }),
+    ).rejects.toThrow("Choose an account from the list.");
+    // Usage still counts by name once an account with that name is added again.
+    const readded = await createPaymentMethod(admin, { name: "EFT", currency: "CAD" });
+    expect(readded.usageCount).toBe(1);
+  });
+
+  it("accounts migration: the currency column holds a 3-letter uppercase code or nothing", async () => {
+    await expect(prisma.paymentMethod.create({ data: { name: "Lower", currency: "usd" } })).rejects.toThrow();
+    await expect(prisma.paymentMethod.create({ data: { name: "Long", currency: "USDX" } })).rejects.toThrow();
+    await expect(prisma.paymentMethod.create({ data: { name: "Empty", currency: "" } })).rejects.toThrow();
+    expect(await prisma.paymentMethod.create({ data: { name: "Legacy", currency: null } })).toMatchObject({ currency: null });
+    expect(await prisma.paymentMethod.create({ data: { name: "Euro account", currency: "EUR" } })).toMatchObject({ currency: "EUR" });
   });
 
   it("locks the Data API roles out and keeps names unique regardless of case", async () => {
@@ -85,8 +136,8 @@ describe("migration", () => {
   });
 });
 
-describe("managing payment methods", () => {
-  it("lists every method with usage, adds at the end, renames, turns off and on, with audit rows", async () => {
+describe("managing accounts", () => {
+  it("lists every account with usage, adds at the end, renames, turns off and on, with audit rows", async () => {
     const admin = await superAdmin();
     const plan = await planWith(admin, 2);
     await recordPayment(admin, plan.instalments[0].id, { amountReceivedCents: 10_000, dateReceived: "2026-01-02", method: "EFT" });
@@ -94,16 +145,20 @@ describe("managing payment methods", () => {
 
     const listed = await listPaymentMethods(admin);
     expect(listed.map((method) => method.name)).toEqual(DEFAULT_NAMES);
-    expect(listed.find((method) => method.name === "EFT")).toMatchObject({ id: "pm_eft", active: true, usageCount: 2 });
+    expect(listed.find((method) => method.name === "EFT")).toMatchObject({ id: "pm_eft", currency: "CAD", active: true, usageCount: 2 });
     expect(listed.find((method) => method.name === "Wire")?.usageCount).toBe(0);
 
-    const created = await createPaymentMethod(admin, { name: "  PayPal  " });
-    expect(created).toMatchObject({ name: "PayPal", active: true, usageCount: 0 });
+    const created = await createPaymentMethod(admin, { name: "  PayPal  ", currency: " usd " });
+    expect(created).toMatchObject({ name: "PayPal", currency: "USD", active: true, usageCount: 0 });
     expect(created.sortOrder).toBeGreaterThan(Math.max(...listed.map((method) => method.sortOrder)));
     expect(await listActivePaymentMethodNames()).toEqual([...DEFAULT_NAMES, "PayPal"]);
+    expect(await listActiveAccounts()).toEqual([
+      ...TEST_ACCOUNTS.map(({ name, currency }) => ({ name, currency })),
+      { name: "PayPal", currency: "USD" },
+    ]);
 
     const renamed = await updatePaymentMethod(admin, created.id, { name: "PayPal transfer" });
-    expect(renamed).toMatchObject({ id: created.id, name: "PayPal transfer", active: true });
+    expect(renamed).toMatchObject({ id: created.id, name: "PayPal transfer", currency: "USD", active: true });
 
     const off = await updatePaymentMethod(admin, created.id, { active: false });
     expect(off.active).toBe(false);
@@ -114,30 +169,108 @@ describe("managing payment methods", () => {
     const audit = await prisma.auditLog.findMany({ where: { entityType: "PaymentMethod", entityId: created.id } });
     expect(audit.map((row) => row.action).sort()).toEqual(["CREATE", "UPDATE", "UPDATE", "UPDATE"]);
     const bySummary = (summary: string) => audit.find((row) => row.summary === summary);
-    expect(bySummary("Added payment method PayPal")).toMatchObject({ action: "CREATE", actorId: admin.id });
-    const rename = bySummary("Updated payment method PayPal: renamed to PayPal transfer");
+    expect(bySummary("Added account PayPal (USD)")).toMatchObject({ action: "CREATE", actorId: admin.id });
+    expect(bySummary("Added account PayPal (USD)")?.after).toMatchObject({ name: "PayPal", currency: "USD" });
+    const rename = bySummary("Updated account PayPal: renamed to PayPal transfer");
     expect(rename?.before).toMatchObject({ name: "PayPal" });
     expect(rename?.after).toMatchObject({ name: "PayPal transfer" });
-    expect(bySummary("Updated payment method PayPal transfer: turned off")?.after).toMatchObject({ active: false });
-    expect(bySummary("Updated payment method PayPal transfer: turned on")?.after).toMatchObject({ active: true });
+    expect(bySummary("Updated account PayPal transfer: turned off")?.after).toMatchObject({ active: false });
+    expect(bySummary("Updated account PayPal transfer: turned on")?.after).toMatchObject({ active: true });
   });
 
   it("rejects duplicate names regardless of case, and blank or long names", async () => {
     const admin = await superAdmin();
-    await expect(createPaymentMethod(admin, { name: "eft" })).rejects.toThrow("A payment method with that name already exists");
-    await expect(createPaymentMethod(admin, { name: " Wire " })).rejects.toBeInstanceOf(ValidationError);
-    await expect(createPaymentMethod(admin, { name: "   " })).rejects.toThrow();
-    await expect(createPaymentMethod(admin, { name: "x".repeat(41) })).rejects.toThrow();
+    await expect(createPaymentMethod(admin, { name: "eft", currency: "USD" })).rejects.toThrow("An account with that name already exists");
+    await expect(createPaymentMethod(admin, { name: " Wire ", currency: "USD" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(createPaymentMethod(admin, { name: "   ", currency: "USD" })).rejects.toThrow("Enter a name for the account");
+    await expect(createPaymentMethod(admin, { name: "x".repeat(41), currency: "USD" })).rejects.toThrow(
+      "Account names can be at most 40 characters",
+    );
     await expect(updatePaymentMethod(admin, "pm_cash", { name: "CHEQUE" })).rejects.toThrow(
-      "A payment method with that name already exists",
+      "An account with that name already exists",
     );
     // Changing only the case of its own name is fine.
     expect((await updatePaymentMethod(admin, "pm_eft", { name: "Eft" })).name).toBe("Eft");
     await expect(updatePaymentMethod(admin, "pm_eft", {})).rejects.toThrow();
-    await expect(updatePaymentMethod(admin, "missing", { active: false })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(updatePaymentMethod(admin, "missing", { active: false })).rejects.toThrow("Account not found");
   });
 
-  it("moves methods up and down, and does nothing at either end", async () => {
+  it("requires an active currency from the Currencies list for a new account", async () => {
+    const admin = await superAdmin();
+    for (const input of [{ name: "No currency" }, { name: "Null", currency: null }, { name: "Blank", currency: "  " }]) {
+      await expect(createPaymentMethod(admin, input)).rejects.toThrow("Choose a currency for the account");
+    }
+    // Unknown and turned-off codes are refused.
+    await expect(createPaymentMethod(admin, { name: "Yen", currency: "JPY" })).rejects.toThrow(
+      "Choose a currency from the list for the account",
+    );
+    await prisma.paymentCurrency.update({ where: { code: "GBP" }, data: { active: false } });
+    await expect(createPaymentMethod(admin, { name: "Pounds", currency: "GBP" })).rejects.toThrow(
+      "Choose a currency from the list for the account",
+    );
+    expect(await prisma.paymentMethod.count()).toBe(DEFAULT_NAMES.length);
+    expect(await prisma.auditLog.count({ where: { entityType: "PaymentMethod" } })).toBe(0);
+    expect(await createPaymentMethod(admin, { name: "Rupees", currency: "inr" })).toMatchObject({ name: "Rupees", currency: "INR" });
+  });
+
+  it("changes an account's currency only to an active code, keeps it unchanged, and never removes it", async () => {
+    const admin = await superAdmin();
+    const changed = await updatePaymentMethod(admin, "pm_eft", { currency: "usd" });
+    expect(changed).toMatchObject({ id: "pm_eft", name: "EFT", currency: "USD" });
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityType: "PaymentMethod", entityId: "pm_eft" } });
+    expect(audit).toMatchObject({ action: "UPDATE", summary: "Updated account EFT: currency changed from CAD to USD" });
+    expect(audit.before).toMatchObject({ currency: "CAD" });
+    expect(audit.after).toMatchObject({ currency: "USD" });
+
+    await expect(updatePaymentMethod(admin, "pm_eft", { currency: "JPY" })).rejects.toThrow(
+      "Choose a currency from the list for the account",
+    );
+    for (const currency of [null, "", "   "]) {
+      await expect(updatePaymentMethod(admin, "pm_eft", { currency })).rejects.toThrow("Choose a currency for the account");
+    }
+    // A currency turned off since stays on the account: saving it unchanged is fine (no audit
+    // row), even together with other changes; switching back to it later is not.
+    await prisma.paymentCurrency.update({ where: { code: "USD" }, data: { active: false } });
+    const auditCount = await prisma.auditLog.count({ where: { entityType: "PaymentMethod" } });
+    expect(await updatePaymentMethod(admin, "pm_eft", { currency: "USD" })).toMatchObject({ currency: "USD" });
+    expect(await prisma.auditLog.count({ where: { entityType: "PaymentMethod" } })).toBe(auditCount);
+    expect(await updatePaymentMethod(admin, "pm_eft", { name: "EFT (US)", currency: "USD" })).toMatchObject({
+      name: "EFT (US)",
+      currency: "USD",
+    });
+    await updatePaymentMethod(admin, "pm_eft", { currency: "CAD" });
+    await expect(updatePaymentMethod(admin, "pm_eft", { currency: "USD" })).rejects.toThrow(
+      "Choose a currency from the list for the account",
+    );
+    expect((await prisma.paymentMethod.findUniqueOrThrow({ where: { id: "pm_eft" } })).currency).toBe("CAD");
+
+    // An account from before currencies (none stored) can be given one; it then cannot lose it.
+    const legacy = await prisma.paymentMethod.create({ data: { name: "Legacy account", sortOrder: 80 } });
+    expect((await updatePaymentMethod(admin, legacy.id, { active: false })).currency).toBeNull();
+    expect(await updatePaymentMethod(admin, legacy.id, { currency: "INR" })).toMatchObject({ currency: "INR" });
+    expect(
+      await prisma.auditLog.findFirst({ where: { entityId: legacy.id, summary: "Updated account Legacy account: currency set to INR" } }),
+    ).toBeTruthy();
+    await expect(updatePaymentMethod(admin, legacy.id, { currency: null })).rejects.toThrow("Choose a currency for the account");
+  });
+
+  it("lists active accounts with their currencies in display order", async () => {
+    const admin = await superAdmin();
+    await updatePaymentMethod(admin, "pm_wire", { active: false });
+    await movePaymentMethod(admin, "pm_cash", "up");
+    await movePaymentMethod(admin, "pm_cash", "up");
+    expect(await listActiveAccounts()).toEqual([
+      { name: "EFT", currency: "CAD" },
+      { name: "Cheque", currency: "CAD" },
+      { name: "Cash", currency: "USD" },
+      { name: "Bank transfer", currency: "INR" },
+      { name: "Interac", currency: "CAD" },
+      { name: "Other", currency: "USD" },
+    ]);
+    expect(await listActivePaymentMethodNames()).toEqual((await listActiveAccounts()).map((account) => account.name));
+  });
+
+  it("moves accounts up and down, and does nothing at either end", async () => {
     const admin = await superAdmin();
     await movePaymentMethod(admin, "pm_cash", "up");
     expect(await listActivePaymentMethodNames()).toEqual(["EFT", "Wire", "Cheque", "Bank transfer", "Cash", "Interac", "Other"]);
@@ -169,20 +302,21 @@ describe("managing payment methods", () => {
     await expect(movePaymentMethod(admin, "pm_eft", "sideways" as "up")).rejects.toThrow();
   });
 
-  it("deletes only methods no payment uses", async () => {
+  it("deletes only accounts no payment uses", async () => {
     const admin = await superAdmin();
     const plan = await planWith(admin, 2);
     await recordPayment(admin, plan.instalments[0].id, { amountReceivedCents: 10_000, dateReceived: "2026-01-02", method: "Cash" });
 
-    await expect(deletePaymentMethod(admin, "pm_cash")).rejects.toThrow("This method is used by 1 payment. Turn it off instead.");
+    await expect(deletePaymentMethod(admin, "pm_cash")).rejects.toThrow("This account is used by 1 payment. Turn it off instead.");
     await recordPayment(admin, plan.instalments[1].id, { amountReceivedCents: 10_000, dateReceived: "2026-02-02", method: "Cash" });
-    await expect(deletePaymentMethod(admin, "pm_cash")).rejects.toThrow("This method is used by 2 payments. Turn it off instead.");
+    await expect(deletePaymentMethod(admin, "pm_cash")).rejects.toThrow("This account is used by 2 payments. Turn it off instead.");
     expect(await prisma.paymentMethod.count({ where: { id: "pm_cash" } })).toBe(1);
 
     await deletePaymentMethod(admin, "pm_wire");
     expect(await prisma.paymentMethod.count({ where: { id: "pm_wire" } })).toBe(0);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityType: "PaymentMethod", entityId: "pm_wire" } });
-    expect(audit).toMatchObject({ action: "DELETE", summary: "Deleted payment method Wire" });
+    expect(audit).toMatchObject({ action: "DELETE", summary: "Deleted account Wire" });
+    expect(audit.before).toMatchObject({ name: "Wire", currency: "USD" });
     await expect(deletePaymentMethod(admin, "pm_wire")).rejects.toBeInstanceOf(NotFoundError);
   });
 });
@@ -192,8 +326,9 @@ describe("permissions", () => {
     for (const key of ["ADMIN", "ACCOUNTS_STAFF", "VIEWER"] as const) {
       const actor = asActor(await makeUser(key, `pm-${key.toLowerCase()}@example.com`));
       await expect(listPaymentMethods(actor)).rejects.toBeInstanceOf(ForbiddenError);
-      await expect(createPaymentMethod(actor, { name: "Nope" })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(createPaymentMethod(actor, { name: "Nope", currency: "USD" })).rejects.toBeInstanceOf(ForbiddenError);
       await expect(updatePaymentMethod(actor, "pm_eft", { active: false })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(updatePaymentMethod(actor, "pm_eft", { currency: "USD" })).rejects.toBeInstanceOf(ForbiddenError);
       await expect(movePaymentMethod(actor, "pm_eft", "down")).rejects.toBeInstanceOf(ForbiddenError);
       await expect(deletePaymentMethod(actor, "pm_other")).rejects.toBeInstanceOf(ForbiddenError);
     }
@@ -203,7 +338,7 @@ describe("permissions", () => {
     const role = await makeRole("Method manager", ["payment_method:manage"]);
     const manager = asActor(await makeUser({ roleId: role.id }, "pm-manager@example.com"));
     expect(manager.permissions).toEqual(["payment_method:manage"]);
-    expect((await createPaymentMethod(manager, { name: "Crypto" })).name).toBe("Crypto");
+    expect(await createPaymentMethod(manager, { name: "Crypto", currency: "EUR" })).toMatchObject({ name: "Crypto", currency: "EUR" });
   });
 
   it("guards the API routes: 401 signed out, 403 without the permission, JSON for a manager", async () => {
@@ -231,18 +366,31 @@ describe("permissions", () => {
     expect(listed.status).toBe(200);
     expect(((await listed.json()) as { name: string }[]).map((method) => method.name)).toEqual(DEFAULT_NAMES);
 
-    const created = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "Venmo" }));
+    const noCurrency = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "Venmo" }));
+    expect(noCurrency.status).toBe(400);
+    expect(await noCurrency.json()).toEqual({ error: "Choose a currency for the account" });
+    const badCurrency = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "Venmo", currency: "XYZ" }));
+    expect(badCurrency.status).toBe(400);
+    expect(await badCurrency.json()).toEqual({ error: "Choose a currency from the list for the account" });
+
+    const created = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "Venmo", currency: "USD" }));
     expect(created.status).toBe(201);
     const view = (await created.json()) as { id: string; name: string; usageCount: number };
-    expect(view).toMatchObject({ name: "Venmo", active: true, usageCount: 0 });
+    expect(view).toMatchObject({ name: "Venmo", currency: "USD", active: true, usageCount: 0 });
 
-    const duplicate = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "VENMO" }));
+    const duplicate = await createRoute(jsonRequest("/api/payment-methods", "POST", { name: "VENMO", currency: "USD" }));
     expect(duplicate.status).toBe(400);
-    expect(await duplicate.json()).toEqual({ error: "A payment method with that name already exists" });
+    expect(await duplicate.json()).toEqual({ error: "An account with that name already exists" });
 
-    const patched = await patchRoute(jsonRequest(`/api/payment-methods/${view.id}`, "PATCH", { active: false }), params({ id: view.id }));
+    const patched = await patchRoute(
+      jsonRequest(`/api/payment-methods/${view.id}`, "PATCH", { active: false, currency: "CAD" }),
+      params({ id: view.id }),
+    );
     expect(patched.status).toBe(200);
-    expect(await patched.json()).toMatchObject({ id: view.id, active: false });
+    expect(await patched.json()).toMatchObject({ id: view.id, currency: "CAD", active: false });
+    const cleared = await patchRoute(jsonRequest(`/api/payment-methods/${view.id}`, "PATCH", { currency: null }), params({ id: view.id }));
+    expect(cleared.status).toBe(400);
+    expect(await cleared.json()).toEqual({ error: "Choose a currency for the account" });
 
     const moved = await moveRoute(jsonRequest(`/api/payment-methods/${view.id}/move`, "POST", { direction: "up" }), params({ id: view.id }));
     expect(moved.status).toBe(200);
@@ -258,7 +406,7 @@ describe("permissions", () => {
   });
 });
 
-describe("payment method on saved payments", () => {
+describe("account on saved payments", () => {
   it("accepts an active method, storing its canonical spelling, and rejects anything else", async () => {
     const admin = await superAdmin();
     const plan = await planWith(admin, 3);
@@ -270,7 +418,7 @@ describe("payment method on saved payments", () => {
     );
     await expect(
       recordPayment(admin, third.id, { amountReceivedCents: 10_000, dateReceived: "2026-03-02", method: "Bitcoin" }),
-    ).rejects.toThrow("Choose a payment method from the list.");
+    ).rejects.toThrow("Choose an account from the list.");
     await expect(
       recordPayment(admin, third.id, { amountReceivedCents: 10_000, dateReceived: "2026-03-02", method: "Bitcoin" }),
     ).rejects.toBeInstanceOf(ValidationError);
@@ -290,7 +438,7 @@ describe("payment method on saved payments", () => {
 
     await expect(
       recordPayment(admin, second.id, { amountReceivedCents: 10_000, dateReceived: "2026-02-02", method: "Cheque" }),
-    ).rejects.toThrow("Choose a payment method from the list.");
+    ).rejects.toThrow("Choose an account from the list.");
 
     // Editing the older payment (sending its current method back) still saves.
     const edited = await recordPayment(admin, first.id, { amountReceivedCents: 10_000, dateReceived: "2026-01-03", method: "Cheque" });
@@ -299,7 +447,7 @@ describe("payment method on saved payments", () => {
     expect((await recordPayment(admin, first.id, { notes: "Checked" })).method).toBe("Cheque");
     // It can be switched to an active method, but not back once changed.
     expect((await recordPayment(admin, first.id, { method: "EFT" })).method).toBe("EFT");
-    await expect(recordPayment(admin, first.id, { method: "Cheque" })).rejects.toThrow("Choose a payment method from the list.");
+    await expect(recordPayment(admin, first.id, { method: "Cheque" })).rejects.toThrow("Choose an account from the list.");
   });
 
   it("keeps the old text on past payments when a method is renamed or deleted", async () => {
@@ -317,13 +465,13 @@ describe("payment method on saved payments", () => {
     expect((await recordPayment(admin, first.id, { notes: "Edited", method: "Wire" })).method).toBe("Wire");
     await expect(
       recordPayment(admin, second.id, { amountReceivedCents: 10_000, dateReceived: "2026-02-02", method: "Wire" }),
-    ).rejects.toThrow("Choose a payment method from the list.");
+    ).rejects.toThrow("Choose an account from the list.");
     expect(
       (await recordPayment(admin, second.id, { amountReceivedCents: 10_000, dateReceived: "2026-02-02", method: "Wire transfer" })).method,
     ).toBe("Wire transfer");
 
     // A method created with the old payments' text picks their usage back up.
-    const readded = await createPaymentMethod(admin, { name: "Wire" });
+    const readded = await createPaymentMethod(admin, { name: "Wire", currency: "USD" });
     expect(readded.usageCount).toBe(1);
   });
 });

@@ -8,7 +8,11 @@ import { formatDisplayDate, formatTimestamp, isDateOnly } from "@/lib/dates";
 const ACRONYMS: Record<string, string> = { id: "ID", ids: "IDs", url: "URL", urls: "URLs", api: "API", csv: "CSV" };
 
 /** "amountReceivedCents" -> "Amount received", "roleId" -> "Role", "isActive" -> "Active", "driveUrls" -> "Drive URLs". */
+// Stored field names whose on-screen name changed ("Payment methods" are now "Accounts").
+const FIELD_LABELS: Record<string, string> = { method: "Account" };
+
 export function humanizeField(key: string): string {
+  if (FIELD_LABELS[key]) return FIELD_LABELS[key];
   let words = key
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")

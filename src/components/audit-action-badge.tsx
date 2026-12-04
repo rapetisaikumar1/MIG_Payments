@@ -41,9 +41,15 @@ export function humanizeAuditAction(value: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** "PaymentPlan" -> "Payment plan". */
+/** Model names that read differently in the UI ("PaymentMethod" records are accounts). */
+const ENTITY_LABELS: Record<string, string> = {
+  PaymentMethod: "Account",
+  PaymentCurrency: "Currency",
+};
+
+/** "PaymentPlan" -> "Payment plan"; "PaymentMethod" -> "Account". */
 export function humanizeEntityType(value: string) {
-  return humanizeAuditAction(value.replace(/([a-z])([A-Z])/g, "$1 $2"));
+  return ENTITY_LABELS[value] ?? humanizeAuditAction(value.replace(/([a-z])([A-Z])/g, "$1 $2"));
 }
 
 export function AuditActionBadge({ action, className }: { action: string; className?: string }) {

@@ -10,7 +10,7 @@ import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from
 import { matchesMonthFilter, monthFilterHref, parseMonthFilter, summarizeMonth } from "@/lib/month-summary";
 import { listMonthInstalments } from "@/lib/queries";
 import { listActiveCurrencies } from "@/lib/services/currencies";
-import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
+import { listActiveAccounts } from "@/lib/services/payment-methods";
 import { can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
@@ -27,10 +27,14 @@ export default async function DashboardPage({
   const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
   // Loaded alongside the session check; used only once the check has passed.
   const pageLoad = loadEarly(
-    Promise.all([listMonthInstalments(requested), listActivePaymentMethodNames(), listActiveCurrencies()]),
+    Promise.all([listMonthInstalments(requested), listActiveAccounts(), listActiveCurrencies()]),
   );
   const user = await requirePagePermission("dashboard:view");
-  const [rows, methods, currencies] = await pageLoad;
+  const [rows, accounts, currencies] = await pageLoad;
+  const methods = accounts.map((account) => account.name);
+  const accountCurrencies = Object.fromEntries(
+    accounts.flatMap((account) => (account.currency ? [[account.name, account.currency]] : [])),
+  );
   const canRecord = user ? can(user, "payment:record") : false;
   // Totals always cover the whole month; the filter only narrows the list below them.
   const summary = summarizeMonth(rows);
@@ -94,6 +98,7 @@ export default async function DashboardPage({
           canRecord={canRecord}
           today={todayISO()}
           methods={methods}
+          accountCurrencies={accountCurrencies}
           currencies={currencies}
           currentUserId={user?.id ?? ""}
           canRemoveAny={user ? can(user, "payment:verify") : false}

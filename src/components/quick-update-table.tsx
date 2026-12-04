@@ -61,6 +61,7 @@ export function QuickUpdateTable({
   canRecord,
   today,
   methods,
+  accountCurrencies,
   currencies,
   currentUserId,
   canRemoveAny,
@@ -68,8 +69,10 @@ export function QuickUpdateTable({
   rows: Row[];
   canRecord: boolean;
   today: string;
-  /** Active payment method names, in display order, for the actual payment entries. */
+  /** Active account (payment method) names, in display order, for the actual payment entries. */
   methods: string[];
+  /** Account name → currency code: picking an account prefills an empty Currency. */
+  accountCurrencies?: Record<string, string>;
   /** Active currencies for the actual payment entries. */
   currencies: CurrencyChoice[];
   /** The signed-in user (may remove the files they uploaded). */
@@ -91,7 +94,7 @@ export function QuickUpdateTable({
   //   ≥ 67.5rem  table; each editable row holds two stacked 28px controls per column (~78px rows).
   //              Its narrowest is ~1076px, just inside a 1366px window with the sidebar open
   //              (1084px), so the columns stay narrow: don't widen them. Actual payments are a
-  //              short list there (amount, method muted beneath), edited in a popover; Notes is one input.
+  //              short list there (amount, account muted beneath), edited in a popover; Notes is one input.
   //   < 67.5rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
     <DataTableShell>
@@ -112,14 +115,14 @@ export function QuickUpdateTable({
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} />
+              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} accountCurrencies={accountCurrencies} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} />
             ))}
           </TableBody>
         </Table>
       </div>
       <ul className="divide-y divide-border @min-[67.5rem]:hidden">
         {rows.map((row) => (
-          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
+          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} accountCurrencies={accountCurrencies} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
         ))}
       </ul>
       </div>
@@ -167,6 +170,7 @@ function QuickRow({
   canRecord,
   today,
   methods,
+  accountCurrencies,
   currencies,
   currentUserId,
   canRemoveAny,
@@ -176,6 +180,7 @@ function QuickRow({
   canRecord: boolean;
   today: string;
   methods: string[];
+  accountCurrencies?: Record<string, string>;
   currencies: CurrencyChoice[];
   currentUserId: string;
   canRemoveAny: boolean;
@@ -394,6 +399,7 @@ function QuickRow({
                 value={actual}
                 onChange={setActual}
                 methods={methods}
+                accountCurrencies={accountCurrencies}
                 currencies={currencies}
                 disabled={pending}
                 showErrors={actualErrors}
@@ -464,6 +470,7 @@ function QuickRow({
             saved={savedActual}
             onChange={setActual}
             methods={methods}
+            accountCurrencies={accountCurrencies}
             currencies={currencies}
             open={actualOpen}
             onOpenChange={setActualOpen}

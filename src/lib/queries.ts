@@ -425,7 +425,7 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
     "Amount received",
     "Outstanding",
     "Date received",
-    "Method",
+    "Account",
     "Reference",
     "Status",
     "Notes",

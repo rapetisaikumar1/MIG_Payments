@@ -120,7 +120,7 @@ export function ReportTable({ view, basis, rows }: { view: View; basis: Basis; r
             {view === "received" ? (
               <>
                 <TableHead className="text-right tabular">Amount</TableHead>
-                <TableHead>Method</TableHead>
+                <TableHead>Account</TableHead>
               </>
             ) : view === "missed" ? (
               <>

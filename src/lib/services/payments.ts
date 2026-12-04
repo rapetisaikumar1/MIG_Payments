@@ -78,8 +78,8 @@ export async function recordPayment(actor: SessionUser, instalmentId: string, in
     dateReceived = dateReceived && data.markPaid ? dateReceived : dateReceived;
   }
 
-  // Blank, the method already stored on this payment (even if since turned off or renamed),
-  // or an active method from the managed list (stored with its canonical spelling).
+  // Blank, the account already stored on this payment (even if since turned off, renamed or
+  // deleted), or an active account from the Accounts list (stored with its canonical spelling).
   const method =
     data.method === undefined ? instalment.method : await resolvePaymentMethod(data.method, instalment.method);
   const reference = data.reference === undefined ? instalment.reference : data.reference?.trim() || null;

@@ -112,7 +112,7 @@ export function draftsError(drafts: ActualPaymentDraft[]): string | null {
   const filled = drafts.filter((draft) => !isBlank(draft));
   if (filled.length > MAX_ACTUAL_PAYMENTS) return `Add up to ${MAX_ACTUAL_PAYMENTS} actual payments.`;
   for (const draft of filled) {
-    if (needsMethod(draft)) return "Choose a method for each actual payment.";
+    if (needsMethod(draft)) return "Choose an account for each actual payment.";
     if (!draft.currency) return "Choose a currency for each actual payment.";
     if (!draft.amount.trim()) return `Enter the paid amount for the ${draft.currency} actual payment.`;
     const problem = actualAmountProblem(draft.amount);
@@ -128,13 +128,14 @@ function amountInvalid(value: string) {
 
 /**
  * Controlled editor for an instalment's actual payment entries (dialog, stacked lists, the This
- * month cell's popover). Each row: [Method select] [Currency select] [Amount] [remove ×]; "+ Add"
+ * month cell's popover). Each row: [Account select] [Currency select] [Amount] [remove ×]; "+ Add"
  * below adds a row. 32px controls filling the width; a blank row ready to type into when there are none.
  */
 export function ActualPaymentsEditor({
   value,
   onChange,
   methods,
+  accountCurrencies,
   currencies,
   disabled = false,
   idPrefix,
@@ -144,8 +145,10 @@ export function ActualPaymentsEditor({
 }: {
   value: ActualPaymentDraft[];
   onChange: (value: ActualPaymentDraft[]) => void;
-  /** Active payment method names, in display order. */
+  /** Active account (payment method) names, in display order. */
   methods: string[];
+  /** Account name → its currency code: picking an account fills in an empty Currency with it. */
+  accountCurrencies?: Record<string, string>;
   currencies: CurrencyChoice[];
   disabled?: boolean;
   /**
@@ -188,6 +191,13 @@ export function ActualPaymentsEditor({
     onChange(value.map((draft, item) => (item === index ? { ...draft, ...patch } : draft)));
   }
 
+  /** Choosing an account also fills in the row's Currency with the account's, but only while it is empty. */
+  function chooseAccount(index: number, draft: ActualPaymentDraft, method: string) {
+    const accountCurrency = method ? accountCurrencies?.[method] : undefined;
+    const prefill = !draft.currency && accountCurrency && active.has(accountCurrency) ? { currency: accountCurrency } : {};
+    update(index, { method, ...prefill });
+  }
+
   function add() {
     const draft = blankDraft();
     const next = showingPlaceholder ? [placeholder, draft] : [...value, draft];
@@ -205,7 +215,7 @@ export function ActualPaymentsEditor({
     <div data-slot="actual-payments-editor" className={cn("grid gap-2 max-sm:gap-3", className)}>
       {rows.map((draft, index) => {
         const n = index + 1;
-        // Turned-off methods and currencies stay selectable for the entry that already uses them.
+        // Turned-off accounts and currencies stay selectable for the entry that already uses them.
         const extraMethods = [draft.savedMethod, draft.method].filter(
           (name, item, list): name is string => !!name && !activeMethods.has(name) && list.indexOf(name) === item,
         );
@@ -213,8 +223,8 @@ export function ActualPaymentsEditor({
           (code, item, list): code is string => !!code && !active.has(code) && list.indexOf(code) === item,
         );
         const started = !!draft.currency || !!draft.amount.trim();
-        // One line: [Method] [Currency] [Amount] [×]. Phones (no room for all four at 16px text) wrap
-        // each entry onto two lines: [Method ×] above [Currency Amount].
+        // One line: [Account] [Currency] [Amount] [×]. Phones (no room for all four at 16px text) wrap
+        // each entry onto two lines: [Account ×] above [Currency Amount].
         return (
           <div
             key={draft.key}
@@ -223,16 +233,16 @@ export function ActualPaymentsEditor({
           >
             <NativeSelect
               id={`${idPrefix}-method-${n}`}
-              aria-label={`Actual payment ${n} method${suffix}`}
+              aria-label={`Actual payment ${n} account${suffix}`}
               value={draft.method}
               disabled={disabled}
               aria-invalid={showErrors && started && needsMethod(draft) ? true : undefined}
-              onChange={(event) => update(index, { method: event.target.value })}
+              onChange={(event) => chooseAccount(index, draft, event.target.value)}
               title={draft.method || undefined}
               className="w-full max-sm:col-span-2"
               selectClassName="w-full"
             >
-              <option value="">Method</option>
+              <option value="">Account</option>
               {methods.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -423,6 +433,7 @@ export function ActualPaymentsCell({
   saved,
   onChange,
   methods,
+  accountCurrencies,
   currencies,
   open,
   onOpenChange,
@@ -436,8 +447,10 @@ export function ActualPaymentsCell({
   /** The entries as last saved, to tell whether the drafts have unsaved changes. */
   saved: SavedActualPayment[];
   onChange: (value: ActualPaymentDraft[]) => void;
-  /** Active payment method names, in display order. */
+  /** Active account (payment method) names, in display order. */
   methods: string[];
+  /** Account name → currency code, passed to the editor (prefills an empty Currency). */
+  accountCurrencies?: Record<string, string>;
   currencies: CurrencyChoice[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -508,6 +521,7 @@ export function ActualPaymentsCell({
               value={value}
               onChange={onChange}
               methods={methods}
+              accountCurrencies={accountCurrencies}
               currencies={currencies}
               disabled={disabled}
               showErrors={showErrors}

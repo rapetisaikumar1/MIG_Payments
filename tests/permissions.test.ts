@@ -75,7 +75,7 @@ describe("permission catalog", () => {
       "Consultants",
       "Payment plans",
       "Payments",
-      "Payment methods",
+      "Accounts",
       "Currencies",
       "Reports",
       "Audit log",
@@ -93,7 +93,16 @@ describe("permission catalog", () => {
     expect(label("user:manage")).toBe("Manage users");
     expect(label("role:manage")).toBe("Manage roles");
     expect(label("sync:run")).toBe("Manage Google Sync");
-    expect(label("payment_method:manage")).toBe("Manage payment methods");
+    expect(label("payment_method:manage")).toBe("Manage accounts");
+    const accounts = PERMISSION_MODULES.find((module) => module.actions.some((item) => item.action === "payment_method:manage"));
+    expect(accounts).toMatchObject({ label: "Accounts", description: "The accounts payments are received into." });
+    expect(accounts?.actions).toEqual([
+      {
+        action: "payment_method:manage",
+        label: "Manage accounts",
+        description: "Add, rename, reorder, turn off and delete accounts.",
+      },
+    ]);
     expect(label("currency:manage")).toBe("Manage currencies");
     for (const item of PERMISSION_MODULES.flatMap((module) => module.actions)) {
       expect(item.description.length).toBeGreaterThan(5);
@@ -183,7 +192,7 @@ describe("homePathFor", () => {
     expect(homePathFor(subject(["consultant:view"]))).toBe("/consultants");
     expect(homePathFor(subject(["report:view"]))).toBe("/reports");
     expect(homePathFor(subject(["sync:run"]))).toBe("/sync");
-    expect(homePathFor(subject(["payment_method:manage"]))).toBe("/payment-methods");
+    expect(homePathFor(subject(["payment_method:manage"]))).toBe("/accounts");
     expect(homePathFor(subject(["currency:manage"]))).toBe("/currencies");
     expect(homePathFor(subject([]))).toBe("/account/password");
   });

@@ -39,14 +39,17 @@ export function PaymentDialog({
   consultantName,
   today,
   methods,
+  accountCurrencies,
   currencies,
   instalment,
 }: {
   currency: Currency;
   consultantName: string;
   today: string;
-  /** Active payment method names, in display order (for the actual payment entries). */
+  /** Active account (payment method) names, in display order (for the actual payment entries). */
   methods: string[];
+  /** Account name → currency code: picking an account prefills an empty Currency. */
+  accountCurrencies?: Record<string, string>;
   /** Active currencies for the actual payment entries. */
   currencies: CurrencyChoice[];
   instalment: {
@@ -191,10 +194,10 @@ export function PaymentDialog({
     setOpen(true);
   }
 
-  // Method and reference used to be recorded on the instalment itself; keep any stored value visible.
+  // The account (method) and reference used to be recorded on the instalment itself; keep any stored value visible.
   const legacyRecord =
     [
-      instalment.method ? `Method ${instalment.method}` : null,
+      instalment.method ? `Account ${instalment.method}` : null,
       instalment.reference ? `Reference ${instalment.reference}` : null,
     ]
       .filter(Boolean)
@@ -254,6 +257,7 @@ export function PaymentDialog({
                 value={actual}
                 onChange={setActual}
                 methods={methods}
+                accountCurrencies={accountCurrencies}
                 currencies={currencies}
                 disabled={pending}
               />

@@ -221,13 +221,18 @@ model SyncState {
   lastBackupError String?
 }
 
-// The choices in the payment Method dropdown, managed in-app (payment_method:manage).
-// "Instalment"."method" stays free text holding the name a payment was saved with, so
-// renaming, turning off or deleting a method never rewrites past payments. Names are also
-// unique regardless of case (hand-written index "PaymentMethod_name_lower_key").
+// Accounts (shown as "Accounts" in the app; the model keeps its original name): the
+// accounts payments are received into, managed in-app (payment_method:manage).
+// "Instalment"."method" and "ActualPayment"."method" stay free text holding the name a
+// payment or entry was saved with, so renaming, turning off or deleting an account never
+// rewrites past payments. Names are also unique regardless of case (hand-written index
+// "PaymentMethod_name_lower_key"). currency is the 3-letter code of a PaymentCurrency
+// (plain text, hand-written CHECK "PaymentMethod_currency_check"); the app requires it for
+// every account, the column is nullable only so rows from before it existed stay valid.
 model PaymentMethod {
   id        String   @id @default(cuid())
   name      String   @unique
+  currency  String?
   active    Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
