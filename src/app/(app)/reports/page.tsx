@@ -5,8 +5,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DataTableShell, SearchInput, ToolbarGroup, ToolbarRangeSeparator, toolbarClasses } from "@/components/data-table-shell";
+import { AccountTotals } from "@/components/account-totals";
 import { LinkTabs } from "@/components/link-tabs";
 import { PageHeader } from "@/components/page-header";
+import { totalsByAccount } from "@/lib/actual-payment-totals";
 import { STATUS_LABELS } from "@/lib/instalment-status";
 import { filtersFromSearch, filtersToQuery } from "@/lib/report-filters";
 import { runReport, type ReportFilters } from "@/lib/queries";
@@ -71,6 +73,8 @@ export default async function ReportsPage({
   const isMissed = filters.view === "missed";
   const narrowed = Boolean(filters.q || filters.status || filters.currency);
   const count = report.rows.length;
+  // Reference only, over exactly the rows shown below; never part of the report totals.
+  const accountTotals = totalsByAccount(report.rows.flatMap((row) => row.actualPayments));
 
   return (
     <div>
@@ -156,6 +160,7 @@ export default async function ReportsPage({
           <ReportTable view={filters.view} basis={filters.basis} rows={report.rows} />
         )}
       </DataTableShell>
+      <AccountTotals totals={accountTotals} description="Entries on the instalments in this report. For reference only." />
     </div>
   );
 }

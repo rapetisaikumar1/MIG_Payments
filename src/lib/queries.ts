@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { formatDateOnly, monthRange, parseDateOnly, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS } from "@/lib/closure";
 import type { InstalmentStatus } from "@/lib/instalment-status";
+import { sortAccountTotals, type AccountTotal } from "@/lib/actual-payment-totals";
 import {
   actualPaymentsText,
   toConsultantView,
@@ -278,17 +279,22 @@ export async function getPlan(id: string) {
   };
 }
 
-export async function listMonthInstalments(month: string) {
+/** The instalments the month page lists: due in the month, not waived, live plan and consultant. */
+function monthInstalmentWhere(month: string): Prisma.InstalmentWhereInput {
   const { start, end } = monthRange(month);
+  return {
+    dueDate: { gte: parseDateOnly(start), lte: parseDateOnly(end) },
+    waived: false,
+    // A cancelled plan doesn't count anywhere money is totalled (same rule as the overview,
+    // consultant totals and reports); it stays visible on the consultant page only.
+    plan: { status: { not: "CANCELLED" }, consultant: { archived: false } },
+  };
+}
+
+export async function listMonthInstalments(month: string) {
   const today = todayISO();
   const rows = await prisma.instalment.findMany({
-    where: {
-      dueDate: { gte: parseDateOnly(start), lte: parseDateOnly(end) },
-      waived: false,
-      // A cancelled plan doesn't count anywhere money is totalled (same rule as the overview,
-      // consultant totals and reports); it stays visible on the consultant page only.
-      plan: { status: { not: "CANCELLED" }, consultant: { archived: false } },
-    },
+    where: monthInstalmentWhere(month),
     include: { ...instalmentInclude, ...actualPaymentsInclude },
     orderBy: [{ dueDate: "asc" }, { plan: { consultant: { name: "asc" } } }],
   });
@@ -301,6 +307,30 @@ export async function listMonthInstalments(month: string) {
       // actualPayments (from toReportRow) are reference only: not part of any amount or total.
     };
   });
+}
+
+/**
+ * Account-wise totals of the reference-only actual payment entries on the month page's
+ * instalments (same scope as listMonthInstalments). One row per (account, currency); amounts
+ * are never summed across currencies. Reference only: never feeds any other amount, total,
+ * status, report or verification.
+ */
+export async function actualPaymentTotalsForMonth(month: string): Promise<AccountTotal[]> {
+  const groups = await prisma.actualPayment.groupBy({
+    by: ["method", "currency"],
+    where: { instalment: monthInstalmentWhere(month) },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+  return sortAccountTotals(
+    groups.map((group) => ({
+      account: group.method,
+      currency: group.currency,
+      // Decimal(15,2) summed in Postgres; toFixed(2) on the exact Decimal, no floats.
+      amount: group._sum.amount ? group._sum.amount.toFixed(2) : "0.00",
+      entries: group._count._all,
+    })),
+  );
 }
 
 export type ReportFilters = {

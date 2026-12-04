@@ -4,14 +4,15 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AccountTotals } from "@/components/account-totals";
 import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { PageHeader, SectionHeader } from "@/components/page-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { StatusBadge } from "@/components/status-badge";
-import { formatDisplayDate, formatMonthLabel } from "@/lib/dates";
-import { getOverview } from "@/lib/queries";
+import { currentMonthISO, formatDisplayDate, formatMonthLabel } from "@/lib/dates";
+import { actualPaymentTotalsForMonth, getOverview } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
 
@@ -19,9 +20,11 @@ export const metadata = { title: "Overview" };
 
 export default async function OverviewPage() {
   // Loaded alongside the session check; used only once the check has passed.
-  const overviewLoad = loadEarly(getOverview());
+  // The account totals are for the overview's month (the current one) and load in parallel.
+  const currentMonth = currentMonthISO();
+  const overviewLoad = loadEarly(Promise.all([getOverview(), actualPaymentTotalsForMonth(currentMonth)]));
   const user = await requirePagePermission("dashboard:view");
-  const overview = await overviewLoad;
+  const [overview, accountTotals] = await overviewLoad;
   const monthLabel = formatMonthLabel(overview.month);
 
   return (
@@ -184,6 +187,12 @@ export default async function OverviewPage() {
           )}
         </DataTableShell>
       </section>
+
+      <AccountTotals
+        totals={accountTotals}
+        title="Actual payments by account"
+        description={`Entries on instalments due in ${formatMonthLabel(currentMonth)}. For reference only.`}
+      />
     </div>
   );
 }

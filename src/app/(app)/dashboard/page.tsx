@@ -3,9 +3,11 @@ import { ChevronLeft, ChevronRight, Info } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { AccountTotals } from "@/components/account-totals";
 import { PageHeader } from "@/components/page-header";
 import { QuickUpdateTable } from "@/components/quick-update-table";
 import { EmptyState } from "@/components/empty-state";
+import { totalsByAccount } from "@/lib/actual-payment-totals";
 import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from "@/lib/dates";
 import { matchesMonthFilter, monthFilterHref, parseMonthFilter, summarizeMonth } from "@/lib/month-summary";
 import { listMonthInstalments } from "@/lib/queries";
@@ -40,6 +42,8 @@ export default async function DashboardPage({
   const summary = summarizeMonth(rows);
   const filter = parseMonthFilter(params);
   const shownRows = filter ? rows.filter((row) => matchesMonthFilter(row, filter)) : rows;
+  // Reference only, over every row of the month (not the filter); never part of the totals above.
+  const accountTotals = totalsByAccount(rows.flatMap((row) => row.actualPayments));
 
   return (
     <div>
@@ -104,6 +108,7 @@ export default async function DashboardPage({
           canRemoveAny={user ? can(user, "payment:verify") : false}
         />
       )}
+      <AccountTotals totals={accountTotals} description="Entries on this month's instalments. For reference only." />
     </div>
   );
 }
