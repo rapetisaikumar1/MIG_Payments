@@ -1,5 +1,8 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // Loads a query and its includes in one SQL statement instead of one round trip per
+  // relation level, which matters when the database is far from the app server.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
