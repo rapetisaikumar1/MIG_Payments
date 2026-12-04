@@ -1,11 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   MAX_ACTUAL_PAYMENTS,
   actualAmountProblem,
@@ -97,17 +105,15 @@ function amountInvalid(value: string) {
 }
 
 /**
- * Controlled editor for an instalment's actual payment entries.
- * Each row: [Currency select] [Paid amount] [remove ×]; "+ Add" below adds a row.
- *   compact (This month table): 28px controls, narrow fixed widths, icon-only "+", "—" when empty.
- *   default (dialog, stacked lists): 32px controls filling the width, a blank row ready when empty.
+ * Controlled editor for an instalment's actual payment entries (dialog, stacked lists, the This
+ * month cell's popover). Each row: [Currency select] [Paid amount] [remove ×]; "+ Add" below adds a
+ * row. 32px controls filling the width; a blank row ready to type into when there are none.
  */
 export function ActualPaymentsEditor({
   value,
   onChange,
   currencies,
   disabled = false,
-  compact = false,
   idPrefix,
   labelFor,
   showErrors = false,
@@ -117,7 +123,6 @@ export function ActualPaymentsEditor({
   onChange: (value: ActualPaymentDraft[]) => void;
   currencies: CurrencyChoice[];
   disabled?: boolean;
-  compact?: boolean;
   /** Unique per editor on the page; control ids are `${idPrefix}-currency-${n}` / `${idPrefix}-amount-${n}` (n from 1). */
   idPrefix: string;
   /** Appended to the accessible names, e.g. a consultant's name in a table of many rows. */
@@ -129,7 +134,7 @@ export function ActualPaymentsEditor({
   // Without entries the full editor shows one blank row to type into; it becomes real once edited.
   // (Its key is reused if every row is removed again; it is never shown next to real rows.)
   const [placeholder] = useState(blankDraft);
-  const showingPlaceholder = !compact && !value.length;
+  const showingPlaceholder = !value.length;
   const rows = showingPlaceholder ? [placeholder] : value;
 
   // Focus follows the user's action: a new row's currency after "+", the add button after removing.
@@ -167,10 +172,8 @@ export function ActualPaymentsEditor({
     onChange(value.filter((_, item) => item !== index));
   }
 
-  const controlSize = compact ? "sm" : "default";
-
   return (
-    <div data-slot="actual-payments-editor" className={cn("grid", compact ? "w-max gap-1" : "gap-2", className)}>
+    <div data-slot="actual-payments-editor" className={cn("grid gap-2", className)}>
       {rows.map((draft, index) => {
         const n = index + 1;
         // Turned-off currencies stay selectable for the entry that already uses them.
@@ -181,27 +184,19 @@ export function ActualPaymentsEditor({
           <div
             key={draft.key}
             data-slot="actual-payment-row"
-            className={cn(
-              "grid items-center",
-              compact
-                ? "grid-cols-[4rem_6rem_1.25rem] gap-1"
-                : "grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_1.75rem] gap-2 max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2.25rem]",
-            )}
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_1.75rem] items-center gap-2 max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2.25rem]"
           >
             <NativeSelect
               id={`${idPrefix}-currency-${n}`}
-              size={controlSize}
               aria-label={`Actual payment ${n} currency${suffix}`}
               value={draft.currency}
-              // The narrow select clips "XYZ (off)" to "XYZ": the tooltip keeps the "(off)".
-              title={compact && draft.currency ? `${draft.currency}${active.has(draft.currency) ? "" : " (off)"}` : undefined}
               disabled={disabled}
               aria-invalid={showErrors && !draft.currency && draft.amount.trim() ? true : undefined}
               onChange={(event) => update(index, { currency: event.target.value })}
               className="w-full"
-              selectClassName={cn("w-full", compact && "pr-6 pl-2")}
+              selectClassName="w-full"
             >
-              <option value="">{compact ? "Code" : "Currency"}</option>
+              <option value="">Currency</option>
               {currencies.map((currency) => (
                 <option key={currency.code} value={currency.code} title={currency.name}>
                   {currency.code}
@@ -218,9 +213,7 @@ export function ActualPaymentsEditor({
               inputMode="decimal"
               autoComplete="off"
               aria-label={`Actual payment ${n} paid amount${suffix}`}
-              placeholder={compact ? "Amount" : "Paid amount"}
-              // A long amount (INR 12,34,56,789.00) can still overflow the narrow cell: show it in full on hover.
-              title={compact && draft.amount ? draft.amount : undefined}
+              placeholder="Paid amount"
               value={draft.amount}
               disabled={disabled}
               aria-invalid={
@@ -232,7 +225,7 @@ export function ActualPaymentsEditor({
                 const tidy = draft.amount.trim() && !amountInvalid(draft.amount) ? groupActualAmount(draft.amount) : draft.amount;
                 if (tidy !== draft.amount) update(index, { amount: tidy });
               }}
-              className={cn("text-right tabular", compact && "h-7 px-1 text-[13px]")}
+              className="text-right tabular"
             />
             {showingPlaceholder ? (
               <span aria-hidden />
@@ -240,9 +233,9 @@ export function ActualPaymentsEditor({
               <Button
                 type="button"
                 variant="ghost"
-                size={compact ? "icon-xs" : "icon-sm"}
+                size="icon-sm"
                 // Phones: a 36px target, level with the controls.
-                className={compact ? "size-5" : "max-sm:size-9"}
+                className="max-sm:size-9"
                 disabled={disabled}
                 onClick={() => remove(index)}
                 aria-label={`Remove entry ${n}${suffix}`}
@@ -255,75 +248,191 @@ export function ActualPaymentsEditor({
           </div>
         );
       })}
-      {compact ? (
-        <div className="flex h-6 items-center gap-1.5">
-          <Button
-            ref={addRef}
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            disabled={disabled || full}
-            onClick={add}
-            aria-label={`Add actual payment${suffix}`}
-            aria-describedby={full ? `${idPrefix}-full` : undefined}
-            title={full ? `Up to ${MAX_ACTUAL_PAYMENTS} actual payments` : "Add actual payment"}
-            data-slot="actual-payment-add"
-          >
-            <Plus />
-          </Button>
-          {value.length ? null : <span className="text-muted-foreground">—</span>}
-          {full ? (
-            <span id={`${idPrefix}-full`} className="text-xs text-muted-foreground">
-              Up to {MAX_ACTUAL_PAYMENTS}
-            </span>
-          ) : null}
-        </div>
-      ) : (
-        <div>
-          <Button
-            ref={addRef}
-            type="button"
-            variant="ghost"
-            size="xs"
-            disabled={disabled || full}
-            onClick={add}
-            aria-label={`Add actual payment${suffix}`}
-            aria-describedby={full ? `${idPrefix}-full` : undefined}
-            data-slot="actual-payment-add"
-            className="-ml-2 text-muted-foreground hover:text-foreground max-sm:h-8"
-          >
-            <Plus />
-            Add
-          </Button>
-          {full ? (
-            <span id={`${idPrefix}-full`} className="ml-1 text-xs text-muted-foreground">
-              Up to {MAX_ACTUAL_PAYMENTS} actual payments.
-            </span>
-          ) : null}
-        </div>
-      )}
+      <div>
+        <Button
+          ref={addRef}
+          type="button"
+          variant="ghost"
+          size="xs"
+          disabled={disabled || full}
+          onClick={add}
+          aria-label={`Add actual payment${suffix}`}
+          aria-describedby={full ? `${idPrefix}-full` : undefined}
+          data-slot="actual-payment-add"
+          className="-ml-2 text-muted-foreground hover:text-foreground max-sm:h-8"
+        >
+          <Plus />
+          Add
+        </Button>
+        {full ? (
+          <span id={`${idPrefix}-full`} className="ml-1 text-xs text-muted-foreground">
+            Up to {MAX_ACTUAL_PAYMENTS} actual payments.
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 }
 
-/** Saved entries, read only: one per line ("INR 50,000.00"), or "—" when there are none. Never totalled. */
+/** Lines in a dense cell (two 28px controls high): three entries, or two and "+N more". */
+const CELL_LINES = 3;
+
+type SummaryLine = { key: string; text: string; invalid?: boolean };
+
+/** Entry lines, one per line; past `limit` lines, the last line becomes "+N more" (the rest in its tooltip). */
+function SummaryLines({ lines, limit, className }: { lines: SummaryLine[]; limit?: number; className?: string }) {
+  const shown = limit && lines.length > limit ? lines.slice(0, limit - 1) : lines;
+  const hidden = lines.slice(shown.length);
+  return (
+    <ul data-slot="actual-payments-list" className={cn("grid gap-0.5", className)}>
+      {shown.map((line) => (
+        <li
+          key={line.key}
+          // A long amount can be cut short in the narrow cell: the tooltip keeps it whole.
+          title={limit ? line.text : undefined}
+          className={cn("tabular whitespace-nowrap", limit && "truncate", line.invalid && "text-danger")}
+        >
+          {line.text}
+        </li>
+      ))}
+      {hidden.length ? (
+        <li className="text-muted-foreground" title={hidden.map((line) => line.text).join("\n")}>
+          +{hidden.length} more
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+/**
+ * Saved entries, read only: one per line ("INR 50,000.00"), or "—" when there are none. Never totalled.
+ * `limit`: at most that many lines, the last one "+N more" when there are more entries (dense table cells).
+ */
 export function ActualPaymentsList({
   entries,
+  limit,
   className,
 }: {
   entries: { currency: string; amount: string }[];
+  limit?: number;
   className?: string;
 }) {
   if (!entries.length) {
     return <span className={cn("text-muted-foreground", className)}>—</span>;
   }
   return (
-    <ul data-slot="actual-payments-list" className={cn("grid gap-0.5", className)}>
-      {entries.map((entry, index) => (
-        <li key={index} className="tabular whitespace-nowrap">
-          {formatActualPayment(entry)}
-        </li>
-      ))}
-    </ul>
+    <SummaryLines
+      lines={entries.map((entry, index) => ({ key: String(index), text: formatActualPayment(entry) }))}
+      limit={limit}
+      className={className}
+    />
+  );
+}
+
+/**
+ * The This month table's compact "Actual payment" cell (about 120px): the row's entries as short
+ * lines (at most three, the last one "+N more" when there are more) and an icon button that opens the full editor in a popover.
+ * The popover only edits the row's drafts; nothing is saved until the row's Save / Mark paid.
+ * "Unsaved" shows while the drafts differ from the saved entries.
+ */
+export function ActualPaymentsCell({
+  value,
+  saved,
+  onChange,
+  currencies,
+  open,
+  onOpenChange,
+  disabled = false,
+  idPrefix,
+  labelFor,
+  showErrors = false,
+  className,
+}: {
+  value: ActualPaymentDraft[];
+  /** The entries as last saved, to tell whether the drafts have unsaved changes. */
+  saved: SavedActualPayment[];
+  onChange: (value: ActualPaymentDraft[]) => void;
+  currencies: CurrencyChoice[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  disabled?: boolean;
+  idPrefix: string;
+  labelFor?: string;
+  showErrors?: boolean;
+  className?: string;
+}) {
+  const suffix = labelFor ? ` for ${labelFor}` : "";
+  const lines: SummaryLine[] = value
+    .filter((draft) => !isBlank(draft))
+    .map((draft) => {
+      const amount = draft.amount.trim();
+      const invalid = amountInvalid(amount);
+      return {
+        key: draft.key,
+        text: `${draft.currency || "—"} ${amount ? (invalid ? amount : groupActualAmount(amount)) : "—"}`,
+        // Same marking as the editor: a bad amount at once, a half-filled entry once a save was refused.
+        invalid: invalid || (showErrors && (!draft.currency || !amount)),
+      };
+    });
+  const unsaved = draftsChanged(value, saved);
+
+  return (
+    <div data-slot="actual-payments-cell" className={cn("flex w-30 items-start gap-1", className)}>
+      <div className="min-w-0 flex-1 py-0.5 text-xs">
+        {lines.length ? (
+          <SummaryLines lines={lines} limit={CELL_LINES} />
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+        {unsaved ? (
+          <p data-slot="actual-payments-unsaved" className="mt-0.5 flex items-center gap-1 text-muted-foreground" title="Press Save to keep the changes">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+            Unsaved
+          </p>
+        ) : null}
+      </div>
+      <Popover open={open} onOpenChange={onOpenChange}>
+        <PopoverTrigger
+          disabled={disabled}
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label={`Edit actual payments${suffix}`}
+              title="Edit actual payments"
+              data-slot="actual-payments-edit"
+            />
+          }
+        >
+          {lines.length ? <Pencil /> : <Plus />}
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80" data-slot="actual-payments-popover">
+          <PopoverHeader>
+            <PopoverTitle>Actual payment</PopoverTitle>
+            <PopoverDescription className="text-xs">For reference only. Not counted in any totals.</PopoverDescription>
+          </PopoverHeader>
+          {/* Up to 20 entries: scroll inside the popover rather than run off the screen. */}
+          <div className="-mx-1 max-h-72 overflow-y-auto px-1 py-0.5">
+            <ActualPaymentsEditor
+              idPrefix={idPrefix}
+              labelFor={labelFor}
+              value={value}
+              onChange={onChange}
+              currencies={currencies}
+              disabled={disabled}
+              showErrors={showErrors}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+            <p className="text-xs text-muted-foreground">Save the row to keep changes.</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>
+              Done
+            </Button>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }

@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { AttachButton } from "@/components/attachment-dialog";
 import {
+  ActualPaymentsCell,
   ActualPaymentsEditor,
   ActualPaymentsList,
   draftsChanged,
@@ -89,14 +90,15 @@ export function QuickUpdateTable({
 
   // Layout follows the width of the list itself (container query), not the viewport, so the sidebar,
   // a scrollbar, a long file count or a different font can't push the table into overflow:
-  //   ≥ 72rem  table; each editable row holds two stacked 28px controls per column (~78px rows; more
-  //            when a row has several actual payment entries). Its narrowest is ~1145px, which still
-  //            fits a 1440px window (sidebar open), so the columns stay narrow: don't widen them.
-  //   < 72rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
+  //   ≥ 67.5rem  table; each editable row holds two stacked 28px controls per column (~78px rows).
+  //              Its narrowest is ~1076px, just inside a 1366px window with the sidebar open
+  //              (1084px), so the columns stay narrow: don't widen them. Actual payments are a
+  //              short list there, edited in a popover.
+  //   < 67.5rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
     <DataTableShell>
       <div className="@container">
-      <div className="hidden @min-[72rem]:block">
+      <div className="hidden @min-[67.5rem]:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -117,7 +119,7 @@ export function QuickUpdateTable({
           </TableBody>
         </Table>
       </div>
-      <ul className="divide-y divide-border @min-[72rem]:hidden">
+      <ul className="divide-y divide-border @min-[67.5rem]:hidden">
         {rows.map((row) => (
           <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
         ))}
@@ -191,6 +193,8 @@ function QuickRow({
   const [actual, setActual] = useState<ActualPaymentDraft[]>(() => toDrafts(row.actualPayments));
   // Set when a save is refused for a half-filled entry, so the editor marks it.
   const [actualErrors, setActualErrors] = useState(false);
+  // The table cell's actual payment popover (it edits the drafts above; Save sends them).
+  const [actualOpen, setActualOpen] = useState(false);
   const [pending, setPending] = useState(false);
   // Closed plans reject new payments (see recordPayment), so their rows are read-only here too.
   const closed = row.planStatus === "CANCELLED" || row.planStatus === "CLOSED_EARLY";
@@ -203,6 +207,8 @@ function QuickRow({
     const actualProblem = draftsError(actual);
     setActualErrors(!!actualProblem);
     if (actualProblem) {
+      // In the table the entries are edited in a popover: open it on the flagged entry.
+      if (!stacked) setActualOpen(true);
       toast.error(`${row.consultantName}: ${actualProblem}`);
       return;
     }
@@ -407,7 +413,7 @@ function QuickRow({
   return (
     <TableRow data-status={row.status}>
       <TableCell className="max-w-0 min-w-30">
-        {/* The column is narrow at 1440px: wrap the name to a second line rather than cut it off. */}
+        {/* The column is narrow at 1366px: wrap the name to a second line rather than cut it off. */}
         <div className="line-clamp-2 break-words whitespace-normal" title={row.consultantName}>{nameLink}</div>
         <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
           {planLine}
@@ -449,15 +455,17 @@ function QuickRow({
       </TableCell>
       <TableCell className="w-px px-2" data-slot="actual-payment-cell">
         {locked ? (
-          <ActualPaymentsList entries={row.actualPayments} />
+          <ActualPaymentsList entries={row.actualPayments} limit={3} className="w-30 text-xs" />
         ) : (
-          <ActualPaymentsEditor
-            compact
+          <ActualPaymentsCell
             idPrefix={`actual-${row.instalmentId}`}
             labelFor={row.consultantName}
             value={actual}
+            saved={savedActual}
             onChange={setActual}
             currencies={currencies}
+            open={actualOpen}
+            onOpenChange={setActualOpen}
             disabled={pending}
             showErrors={actualErrors}
           />
