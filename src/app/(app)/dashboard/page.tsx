@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/empty-state";
 import { currentMonthISO, formatMonthLabel, isMonth, shiftMonth, todayISO } from "@/lib/dates";
 import { matchesMonthFilter, monthFilterHref, parseMonthFilter, summarizeMonth } from "@/lib/month-summary";
 import { listMonthInstalments } from "@/lib/queries";
+import { listActiveCurrencies } from "@/lib/services/currencies";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import { can } from "@/lib/permissions";
 import { requirePagePermission } from "@/lib/session";
@@ -25,7 +26,11 @@ export default async function DashboardPage({
   const params = firstParams(await searchParams, ["month", "currency", "show"] as const);
   const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
   const user = await requirePagePermission("dashboard:view");
-  const [rows, methods] = await Promise.all([listMonthInstalments(requested), listActivePaymentMethodNames()]);
+  const [rows, methods, currencies] = await Promise.all([
+    listMonthInstalments(requested),
+    listActivePaymentMethodNames(),
+    listActiveCurrencies(),
+  ]);
   const canRecord = user ? can(user, "payment:record") : false;
   // Totals always cover the whole month; the filter only narrows the list below them.
   const summary = summarizeMonth(rows);
@@ -89,6 +94,7 @@ export default async function DashboardPage({
           canRecord={canRecord}
           today={todayISO()}
           methods={methods}
+          currencies={currencies}
           currentUserId={user?.id ?? ""}
           canRemoveAny={user ? can(user, "payment:verify") : false}
         />

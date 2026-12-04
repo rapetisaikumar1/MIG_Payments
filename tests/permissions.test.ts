@@ -66,7 +66,7 @@ describe("permission catalog", () => {
     const fromModules = PERMISSION_MODULES.flatMap((module) => module.actions.map((item) => item.action));
     expect(fromModules).toEqual([...ALL_ACTIONS]);
     expect(new Set(fromModules).size).toBe(ALL_ACTIONS.length);
-    expect(ALL_ACTIONS).toHaveLength(22);
+    expect(ALL_ACTIONS).toHaveLength(23);
   });
 
   it("orders the modules for the role editor and labels the special permissions", () => {
@@ -76,6 +76,7 @@ describe("permission catalog", () => {
       "Payment plans",
       "Payments",
       "Payment methods",
+      "Currencies",
       "Reports",
       "Audit log",
       "Users",
@@ -93,6 +94,7 @@ describe("permission catalog", () => {
     expect(label("role:manage")).toBe("Manage roles");
     expect(label("sync:run")).toBe("Manage Google Sync");
     expect(label("payment_method:manage")).toBe("Manage payment methods");
+    expect(label("currency:manage")).toBe("Manage currencies");
     for (const item of PERMISSION_MODULES.flatMap((module) => module.actions)) {
       expect(item.description.length).toBeGreaterThan(5);
     }
@@ -182,6 +184,7 @@ describe("homePathFor", () => {
     expect(homePathFor(subject(["report:view"]))).toBe("/reports");
     expect(homePathFor(subject(["sync:run"]))).toBe("/sync");
     expect(homePathFor(subject(["payment_method:manage"]))).toBe("/payment-methods");
+    expect(homePathFor(subject(["currency:manage"]))).toBe("/currencies");
     expect(homePathFor(subject([]))).toBe("/account/password");
   });
 });

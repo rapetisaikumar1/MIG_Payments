@@ -16,6 +16,12 @@ const instalmentInclude = {
   ...proofInclude,
 } satisfies Prisma.InstalmentInclude;
 
+// Reference-only actual payment entries. Loaded only for the month list and the consultant
+// page (display); never by reports, exports, the overview, verification or sync.
+const actualPaymentsInclude = {
+  actualPayments: { orderBy: [{ position: "asc" as const }, { createdAt: "asc" as const }] },
+} satisfies Prisma.InstalmentInclude;
+
 export type ReportRow = {
   instalmentId: string;
   consultantId: string;
@@ -215,7 +221,10 @@ export async function getConsultant(id: string) {
     where: { id },
     include: {
       plans: {
-        include: { instalments: { include: proofInclude }, closedBy: { select: { name: true } } },
+        include: {
+          instalments: { include: { ...proofInclude, ...actualPaymentsInclude } },
+          closedBy: { select: { name: true } },
+        },
         orderBy: { createdAt: "desc" },
       },
     },
@@ -257,7 +266,7 @@ export async function listMonthInstalments(month: string) {
       // consultant totals and reports); it stays visible on the consultant page only.
       plan: { status: { not: "CANCELLED" }, consultant: { archived: false } },
     },
-    include: instalmentInclude,
+    include: { ...instalmentInclude, ...actualPaymentsInclude },
     orderBy: [{ dueDate: "asc" }, { plan: { consultant: { name: "asc" } } }],
   });
   return rows.map((row) => {
@@ -266,6 +275,8 @@ export async function listMonthInstalments(month: string) {
       ...toReportRow(row, today),
       planStatus: row.plan.status,
       proofs: view.proofs,
+      // Reference only: not part of any amount or total on the page.
+      actualPayments: view.actualPayments,
     };
   });
 }

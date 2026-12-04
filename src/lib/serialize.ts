@@ -1,4 +1,14 @@
-import type { ClosureReason, Consultant, Currency, Instalment, PaymentPlan, PaymentProof, PlanStatus, VerificationStatus } from "@prisma/client";
+import type {
+  ActualPayment,
+  ClosureReason,
+  Consultant,
+  Currency,
+  Instalment,
+  PaymentPlan,
+  PaymentProof,
+  PlanStatus,
+  VerificationStatus,
+} from "@prisma/client";
 import { formatDateOnly, todayISO } from "@/lib/dates";
 import { deriveInstalmentStatus, type InstalmentStatus } from "@/lib/instalment-status";
 import { outstandingCents } from "@/lib/money";
@@ -11,6 +21,22 @@ export type ProofView = {
   driveUrl: string | null;
   uploadedById: string;
 };
+
+/**
+ * What was actually paid for an instalment, as reference information only. Never used in
+ * any amount, total, status, report, export, sync or verification.
+ */
+export type ActualPaymentView = {
+  id: string;
+  /** Currency code as entered, e.g. "INR" (may be a currency that has since been turned off). */
+  currency: string;
+  /** Fixed two decimals, no grouping, e.g. "50000.00". */
+  amount: string;
+};
+
+export function toActualPaymentView(row: Pick<ActualPayment, "id" | "currency" | "amount">): ActualPaymentView {
+  return { id: row.id, currency: row.currency, amount: row.amount.toFixed(2) };
+}
 
 export type InstalmentView = {
   id: string;
@@ -34,10 +60,17 @@ export type InstalmentView = {
   verifiedAt: string | null;
   rejectionReason: string | null;
   proofs: ProofView[];
+  /**
+   * Reference-only actual payment entries, in display order. Filled only where the query
+   * loads them (the month list and the consultant page); empty everywhere else, e.g. in the
+   * response of a payment save.
+   */
+  actualPayments: ActualPaymentView[];
 };
 
 type InstalmentRelations = Instalment & {
   proofs?: Pick<PaymentProof, "id" | "originalName" | "contentType" | "sizeBytes" | "driveUrl" | "uploadedById">[];
+  actualPayments?: Pick<ActualPayment, "id" | "currency" | "amount">[];
   recordedBy?: { id: string; name: string } | null;
   verifiedBy?: { id: string; name: string } | null;
 };
@@ -80,6 +113,7 @@ export function toInstalmentView(row: InstalmentRelations, today = todayISO()): 
       driveUrl: proof.driveUrl,
       uploadedById: proof.uploadedById,
     })),
+    actualPayments: (row.actualPayments ?? []).map(toActualPaymentView),
   };
 }
 

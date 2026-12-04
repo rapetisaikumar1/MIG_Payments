@@ -147,3 +147,59 @@ export const paymentMethodUpdateSchema = z
 export const paymentMethodMoveSchema = z.strictObject({
   direction: z.enum(["up", "down"], { error: "Choose up or down" }),
 });
+
+// Currencies offered for actual payment entries (reference-only data). Codes are three
+// letters, stored uppercase; the code never changes after creation.
+const currencyCodeSchema = z
+  .string({ error: "Enter a three-letter currency code, e.g. INR" })
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, "Enter a three-letter currency code, e.g. INR");
+
+const currencyNameSchema = z
+  .string({ error: "Enter a name for the currency" })
+  .trim()
+  .min(1, "Enter a name for the currency")
+  .max(40, "Currency names can be at most 40 characters");
+
+export const paymentCurrencyCreateSchema = z.strictObject({
+  code: currencyCodeSchema,
+  name: currencyNameSchema,
+});
+
+export const paymentCurrencyUpdateSchema = z
+  .strictObject({
+    // Accepted only so a client that echoes the code back is not rejected; the service
+    // refuses any value different from the stored code.
+    code: z.string().max(10).optional(),
+    name: currencyNameSchema.optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((data) => data.name !== undefined || data.active !== undefined || data.code !== undefined, "Nothing to update");
+
+/** At most this many actual payment entries per instalment. */
+export const MAX_ACTUAL_PAYMENTS = 20;
+
+// Actual payment entries for one instalment (reference-only; never used in any calculation).
+// The whole list is sent on every save. Amounts are text ("50,000.00"); the service parses them.
+// Unknown keys (e.g. a client-side row key) are ignored; id may be omitted or null for new rows.
+export const actualPaymentsSchema = z.object({
+  entries: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64).nullish(),
+        currency: z
+          .string({ error: "Choose a currency for each actual payment" })
+          .trim()
+          .toUpperCase()
+          .min(1, "Choose a currency for each actual payment")
+          .max(10, "Choose a currency from the list"),
+        amount: z
+          .string({ error: "Enter an amount for each actual payment" })
+          .trim()
+          .min(1, "Enter an amount for each actual payment")
+          .max(40, "Enter a valid amount"),
+      }),
+    )
+    .max(MAX_ACTUAL_PAYMENTS, `An instalment can have at most ${MAX_ACTUAL_PAYMENTS} actual payments`),
+});

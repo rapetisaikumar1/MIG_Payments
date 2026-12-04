@@ -14,9 +14,19 @@ import { DataTableShell } from "@/components/data-table-shell";
 import { EmptyState } from "@/components/empty-state";
 import { Money } from "@/components/money";
 import { AttachButton } from "@/components/attachment-dialog";
+import {
+  ActualPaymentsEditor,
+  ActualPaymentsList,
+  draftsChanged,
+  draftsError,
+  draftsPayload,
+  toDrafts,
+  type ActualPaymentDraft,
+} from "@/components/actual-payments";
 import { ProofGallery, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VERIFICATION_LABELS } from "@/components/verification-badge";
+import { formatActualPayments, type CurrencyChoice, type SavedActualPayment } from "@/lib/actual-payments-client";
 import { send } from "@/lib/client-api";
 import { formatDisplayDate, formatTimestamp } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
@@ -43,6 +53,8 @@ type Row = {
   verifiedAt: string | null;
   rejectionReason: string | null;
   proofs: ExistingProof[];
+  /** Reference-only actual payment entries (never counted in any total or status). */
+  actualPayments: SavedActualPayment[];
 };
 
 export function QuickUpdateTable({
@@ -50,6 +62,7 @@ export function QuickUpdateTable({
   canRecord,
   today,
   methods,
+  currencies,
   currentUserId,
   canRemoveAny,
 }: {
@@ -58,6 +71,8 @@ export function QuickUpdateTable({
   today: string;
   /** Active payment method names, in display order. */
   methods: string[];
+  /** Active currencies for the actual payment entries. */
+  currencies: CurrencyChoice[];
   /** The signed-in user (may remove the files they uploaded). */
   currentUserId: string;
   /** The user may remove anyone's files (payment:verify). */
@@ -74,12 +89,14 @@ export function QuickUpdateTable({
 
   // Layout follows the width of the list itself (container query), not the viewport, so the sidebar,
   // a scrollbar, a long file count or a different font can't push the table into overflow:
-  //   ≥ 64rem  table; each editable row holds two stacked 28px controls per column (~78px rows)
-  //   < 64rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
+  //   ≥ 72rem  table; each editable row holds two stacked 28px controls per column (~78px rows; more
+  //            when a row has several actual payment entries). Its narrowest is ~1145px, which still
+  //            fits a 1440px window (sidebar open), so the columns stay narrow: don't widen them.
+  //   < 72rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
     <DataTableShell>
       <div className="@container">
-      <div className="hidden @min-[64rem]:block">
+      <div className="hidden @min-[72rem]:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -87,21 +104,22 @@ export function QuickUpdateTable({
               <TableHead className="text-right">Amount due</TableHead>
               <TableHead className="text-right">Left to pay</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Received</TableHead>
-              <TableHead>Method / Reference</TableHead>
-              {canRecord ? <TableHead className="text-right">Update</TableHead> : null}
+              <TableHead className="px-2">Received</TableHead>
+              <TableHead className="px-2">Actual payment</TableHead>
+              <TableHead className="px-2">Method / Reference</TableHead>
+              {canRecord ? <TableHead className="pl-2 text-right">Update</TableHead> : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currentUserId={currentUserId} canRemoveAny={canRemoveAny} />
+              <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} />
             ))}
           </TableBody>
         </Table>
       </div>
-      <ul className="divide-y divide-border @min-[64rem]:hidden">
+      <ul className="divide-y divide-border @min-[72rem]:hidden">
         {rows.map((row) => (
-          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
+          <QuickRow key={rowKey(row)} row={row} canRecord={canRecord} today={today} methods={methods} currencies={currencies} currentUserId={currentUserId} canRemoveAny={canRemoveAny} stacked />
         ))}
       </ul>
       </div>
@@ -115,7 +133,8 @@ export function QuickUpdateTable({
  * would still hold the old empty amount and its next Save would clear the payment.
  */
 function rowKey(row: Row) {
-  return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.method, row.reference].join("|");
+  const actual = row.actualPayments.map((entry) => `${entry.id}:${entry.currency}:${entry.amount}`).join(",");
+  return [row.instalmentId, row.amountReceivedCents, row.dateReceived, row.method, row.reference, actual].join("|");
 }
 
 /**
@@ -146,6 +165,7 @@ function QuickRow({
   canRecord,
   today,
   methods,
+  currencies,
   currentUserId,
   canRemoveAny,
   stacked = false,
@@ -154,6 +174,7 @@ function QuickRow({
   canRecord: boolean;
   today: string;
   methods: string[];
+  currencies: CurrencyChoice[];
   currentUserId: string;
   canRemoveAny: boolean;
   stacked?: boolean;
@@ -163,6 +184,13 @@ function QuickRow({
   const [dateReceived, setDateReceived] = useState(row.dateReceived ?? "");
   const [method, setMethod] = useState(row.method ?? "");
   const [reference, setReference] = useState(row.reference ?? "");
+  // The payment inputs as last saved (same reason as savedActual below).
+  const [savedPayment, setSavedPayment] = useState(() => ({ amount, dateReceived, method, reference }));
+  // Actual payment entries: the last saved ones (the PUT response comes before the refresh that re-keys the row).
+  const [savedActual, setSavedActual] = useState(row.actualPayments);
+  const [actual, setActual] = useState<ActualPaymentDraft[]>(() => toDrafts(row.actualPayments));
+  // Set when a save is refused for a half-filled entry, so the editor marks it.
+  const [actualErrors, setActualErrors] = useState(false);
   const [pending, setPending] = useState(false);
   // Closed plans reject new payments (see recordPayment), so their rows are read-only here too.
   const closed = row.planStatus === "CANCELLED" || row.planStatus === "CLOSED_EARLY";
@@ -171,30 +199,79 @@ function QuickRow({
   const left = leftToPay(row);
 
   async function save(markPaid: boolean) {
+    // Checked before anything is sent, so a bad entry doesn't leave the row half saved.
+    const actualProblem = draftsError(actual);
+    setActualErrors(!!actualProblem);
+    if (actualProblem) {
+      toast.error(`${row.consultantName}: ${actualProblem}`);
+      return;
+    }
+    const actualChanged = draftsChanged(actual, savedActual);
+    // Only the reference-only entries changed: leave the payment alone (no payment audit row,
+    // sync or "waiting for verification"), since they never affect it.
+    const sendPayment =
+      markPaid ||
+      !actualChanged ||
+      amount !== savedPayment.amount ||
+      dateReceived !== savedPayment.dateReceived ||
+      method !== savedPayment.method ||
+      reference !== savedPayment.reference;
     setPending(true);
+    let paymentSaved = false;
     try {
-      const saved = await send<{
-        amountReceivedCents: number;
-        dateReceived: string | null;
-        method: string | null;
-        reference: string | null;
-      }>(`/api/instalments/${row.instalmentId}`, "PATCH", {
-        amountReceived: markPaid ? centsToInput(row.amountDueCents) : amount || "0",
-        dateReceived: markPaid ? dateReceived || today : dateReceived || null,
-        method: method || null,
-        reference: reference || null,
-        markPaid,
-      });
-      // Show what was saved straight away (the refresh that re-keys this row can arrive later),
-      // so a quick second Save after "Mark paid" does not send the old empty amount.
-      setAmount(saved.amountReceivedCents ? centsToInput(saved.amountReceivedCents) : "");
-      setDateReceived(saved.dateReceived ?? "");
-      setMethod(saved.method ?? "");
-      setReference(saved.reference ?? "");
-      toast.success(`${row.consultantName} updated. Waiting for verification.`);
+      if (sendPayment) {
+        const saved = await send<{
+          amountReceivedCents: number;
+          dateReceived: string | null;
+          method: string | null;
+          reference: string | null;
+        }>(`/api/instalments/${row.instalmentId}`, "PATCH", {
+          amountReceived: markPaid ? centsToInput(row.amountDueCents) : amount || "0",
+          dateReceived: markPaid ? dateReceived || today : dateReceived || null,
+          method: method || null,
+          reference: reference || null,
+          markPaid,
+        });
+        // Show what was saved straight away (the refresh that re-keys this row can arrive later),
+        // so a quick second Save after "Mark paid" does not send the old empty amount.
+        const next = {
+          amount: saved.amountReceivedCents ? centsToInput(saved.amountReceivedCents) : "",
+          dateReceived: saved.dateReceived ?? "",
+          method: saved.method ?? "",
+          reference: saved.reference ?? "",
+        };
+        setAmount(next.amount);
+        setDateReceived(next.dateReceived);
+        setMethod(next.method);
+        setReference(next.reference);
+        setSavedPayment(next);
+        paymentSaved = true;
+      }
+      if (actualChanged) {
+        try {
+          const { entries } = await send<{ entries: SavedActualPayment[] }>(
+            `/api/instalments/${row.instalmentId}/actual-payments`,
+            "PUT",
+            { entries: draftsPayload(actual) },
+          );
+          setSavedActual(entries);
+          setActual(toDrafts(entries));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "Something went wrong. Try again.";
+          throw new Error(
+            paymentSaved
+              ? `${row.consultantName}: payment saved, but the actual payment was not. ${reason}`
+              : `${row.consultantName}: the actual payment was not saved. ${reason}`,
+          );
+        }
+      }
+      toast.success(
+        sendPayment ? `${row.consultantName} updated. Waiting for verification.` : `${row.consultantName}: actual payment saved.`,
+      );
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update");
+      if (paymentSaved) router.refresh();
     } finally {
       setPending(false);
     }
@@ -280,12 +357,19 @@ function QuickRow({
         </div>
         {rejection}
         {locked ? (
-          <p className="text-[13px] text-muted-foreground">
-            {row.planStatus === "CANCELLED" ? "Plan cancelled." : row.planStatus === "CLOSED_EARLY" ? "Plan closed early." : "Read only."} Received{" "}
-            <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium text-foreground" />
-            {row.dateReceived ? <span className="tabular"> · {formatDisplayDate(row.dateReceived)}</span> : ""}
-            {row.method ? ` · ${row.method}` : ""}
-          </p>
+          <div className="grid gap-0.5 text-[13px] text-muted-foreground">
+            <p>
+              {row.planStatus === "CANCELLED" ? "Plan cancelled." : row.planStatus === "CLOSED_EARLY" ? "Plan closed early." : "Read only."} Received{" "}
+              <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium text-foreground" />
+              {row.dateReceived ? <span className="tabular"> · {formatDisplayDate(row.dateReceived)}</span> : ""}
+              {row.method ? ` · ${row.method}` : ""}
+            </p>
+            {row.actualPayments.length ? (
+              <p className="text-xs">
+                Actual payment <span className="tabular text-foreground">{formatActualPayments(row.actualPayments)}</span>
+              </p>
+            ) : null}
+          </div>
         ) : (
           <>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-4">
@@ -293,6 +377,22 @@ function QuickRow({
               <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} className="tabular" />
               <MethodSelect value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
               <Input aria-label="Reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
+            </div>
+            <div role="group" aria-labelledby={`actual-label-${row.instalmentId}`} className="grid gap-1.5">
+              <p id={`actual-label-${row.instalmentId}`} className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">Actual payment</span>{" "}
+                For reference only. Not counted in any totals.
+              </p>
+              <ActualPaymentsEditor
+                idPrefix={`actual-stacked-${row.instalmentId}`}
+                labelFor={row.consultantName}
+                value={actual}
+                onChange={setActual}
+                currencies={currencies}
+                disabled={pending}
+                showErrors={actualErrors}
+                className="@min-[40rem]:max-w-md"
+              />
             </div>
             <div className="flex flex-wrap items-start gap-2">
               <div className="min-w-0">{picker}</div>
@@ -306,8 +406,9 @@ function QuickRow({
 
   return (
     <TableRow data-status={row.status}>
-      <TableCell className="max-w-0 min-w-40">
-        <div className="truncate">{nameLink}</div>
+      <TableCell className="max-w-0 min-w-30">
+        {/* The column is narrow at 1440px: wrap the name to a second line rather than cut it off. */}
+        <div className="line-clamp-2 break-words whitespace-normal" title={row.consultantName}>{nameLink}</div>
         <p className="truncate text-xs text-muted-foreground" title={`${row.planLabel} · #${row.sequence}`}>
           {planLine}
         </p>
@@ -333,7 +434,7 @@ function QuickRow({
         {closedLabel ? <p className="text-xs text-muted-foreground">{closedLabel}</p> : null}
         {rejection}
       </TableCell>
-      <TableCell className="w-px">
+      <TableCell className="w-px px-2">
         {locked ? (
           <>
             <Money cents={row.amountReceivedCents} currency={row.currency} className="font-medium" />
@@ -346,21 +447,37 @@ function QuickRow({
           </div>
         )}
       </TableCell>
-      <TableCell className="w-px">
+      <TableCell className="w-px px-2" data-slot="actual-payment-cell">
+        {locked ? (
+          <ActualPaymentsList entries={row.actualPayments} />
+        ) : (
+          <ActualPaymentsEditor
+            compact
+            idPrefix={`actual-${row.instalmentId}`}
+            labelFor={row.consultantName}
+            value={actual}
+            onChange={setActual}
+            currencies={currencies}
+            disabled={pending}
+            showErrors={actualErrors}
+          />
+        )}
+      </TableCell>
+      <TableCell className="w-px px-2">
         {locked ? (
           <>
             <p>{row.method ?? "—"}</p>
             <p className="text-xs text-muted-foreground">{row.reference ?? "—"}</p>
           </>
         ) : (
-          <div className="grid w-32 gap-1.5">
+          <div className="grid w-28 gap-1.5">
             <MethodSelect size="sm" value={method} onChange={setMethod} methods={methods} saved={row.method} className="w-full" />
             <Input className="h-7 text-[13px]" aria-label={`Reference for ${row.consultantName}`} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference" />
           </div>
         )}
       </TableCell>
       {canRecord ? (
-        <TableCell className="w-px">
+        <TableCell className="w-px pl-2">
           {locked ? null : (
             <div className="flex flex-col items-end gap-1.5">
               {picker}

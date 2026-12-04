@@ -11,12 +11,13 @@ export type TestUser = SessionUser & { sessionVersion: number; active: boolean }
 /**
  * Empties every data table and puts the roles back to the migration's state: custom roles
  * deleted, system roles restored to their default name/description/permissions. Payment
- * methods are restored to the migration's seven defaults.
+ * methods are restored to the migration's seven defaults, currencies (for actual payment
+ * entries) to the actual_payments migration's five.
  * TRUNCATE skips row triggers, so the last-Super-Admin guard does not get in the way.
  */
 export async function resetDb() {
   await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE "PaymentProof", "AuditLog", "SyncJob", "Instalment", "PaymentPlan", "Consultant", "User", "SyncState", "LoginAttempt" RESTART IDENTITY CASCADE`,
+    `TRUNCATE TABLE "ActualPayment", "PaymentProof", "AuditLog", "SyncJob", "Instalment", "PaymentPlan", "Consultant", "User", "SyncState", "LoginAttempt" RESTART IDENTITY CASCADE`,
   );
   await prisma.role.deleteMany({ where: { key: null } });
   for (const key of SYSTEM_ROLE_KEYS) {
@@ -31,7 +32,21 @@ export async function resetDb() {
   await prisma.paymentMethod.createMany({
     data: DEFAULT_PAYMENT_METHODS.map((method, index) => ({ ...method, active: true, sortOrder: (index + 1) * 10 })),
   });
+  // Currencies back to the list the actual_payments migration inserts.
+  await prisma.paymentCurrency.deleteMany({});
+  await prisma.paymentCurrency.createMany({
+    data: DEFAULT_CURRENCIES.map((currency, index) => ({ ...currency, active: true, sortOrder: (index + 1) * 10 })),
+  });
 }
+
+/** The currencies the actual_payments migration inserts, in order. */
+export const DEFAULT_CURRENCIES = [
+  { id: "cur_usd", code: "USD", name: "US dollar" },
+  { id: "cur_cad", code: "CAD", name: "Canadian dollar" },
+  { id: "cur_inr", code: "INR", name: "Indian rupee" },
+  { id: "cur_eur", code: "EUR", name: "Euro" },
+  { id: "cur_gbp", code: "GBP", name: "British pound" },
+] as const;
 
 /** The payment methods the payment_methods migration inserts, in order. */
 export const DEFAULT_PAYMENT_METHODS = [

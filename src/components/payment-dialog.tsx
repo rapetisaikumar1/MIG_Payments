@@ -18,9 +18,18 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/form-field";
+import {
+  ActualPaymentsEditor,
+  draftsChanged,
+  draftsError,
+  draftsPayload,
+  toDrafts,
+  type ActualPaymentDraft,
+} from "@/components/actual-payments";
 import { ProofPicker, type ExistingProof } from "@/components/proof-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
+import type { CurrencyChoice, SavedActualPayment } from "@/lib/actual-payments-client";
 import { send, uploadProofFiles } from "@/lib/client-api";
 import { formatDisplayDate } from "@/lib/dates";
 import { deriveInstalmentStatus } from "@/lib/instalment-status";
@@ -31,6 +40,7 @@ export function PaymentDialog({
   consultantName,
   today,
   methods,
+  currencies,
   instalment,
 }: {
   currency: Currency;
@@ -38,6 +48,8 @@ export function PaymentDialog({
   today: string;
   /** Active payment method names, in display order. */
   methods: string[];
+  /** Active currencies for the actual payment entries. */
+  currencies: CurrencyChoice[];
   instalment: {
     id: string;
     sequence: number;
@@ -53,6 +65,8 @@ export function PaymentDialog({
     verifiedAt: string | null;
     rejectionReason: string | null;
     proofs: ExistingProof[];
+    /** Reference-only actual payment entries (never counted in any total or status). */
+    actualPayments: SavedActualPayment[];
   };
 }) {
   const router = useRouter();
@@ -74,6 +88,15 @@ export function PaymentDialog({
   const [method, setMethod] = useState(saved.method);
   const [reference, setReference] = useState(saved.reference);
   const [notes, setNotes] = useState(saved.notes);
+  // Actual payment entries follow the same pattern: last saved (from the PUT, then the props), reloaded on open.
+  const propActual = instalment.actualPayments;
+  const [seenActual, setSeenActual] = useState(propActual);
+  const [savedActual, setSavedActual] = useState(propActual);
+  if (actualKey(seenActual) !== actualKey(propActual)) {
+    setSeenActual(propActual);
+    setSavedActual(propActual);
+  }
+  const [actual, setActual] = useState<ActualPaymentDraft[]>(() => toDrafts(savedActual));
   const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,25 +121,64 @@ export function PaymentDialog({
         });
 
   async function save(markPaid = false) {
+    // Checked before anything is sent, so a bad entry doesn't leave the payment half saved.
+    const actualProblem = draftsError(actual);
+    if (actualProblem) {
+      setError(actualProblem);
+      return;
+    }
+    const actualChanged = draftsChanged(actual, savedActual);
+    // Only the (reference-only) entries changed: leave the payment alone, so no payment audit row
+    // or sync is written and a confirmed payment isn't told it is waiting for verification.
+    const onlyActual =
+      actualChanged && !markPaid && !files.length && sameValues(saved, { amount, dateReceived, method, reference, notes });
     setPending(true);
     setError(null);
+    let paymentSaved = false;
     try {
-      const result = await send<SavedPayment>(`/api/instalments/${instalment.id}`, "PATCH", {
-        amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
-        dateReceived: markPaid ? dateReceived || today : dateReceived || null,
-        method: method || null,
-        reference: reference || null,
-        notes: notes || null,
-        markPaid,
-      });
-      setSaved(formValues(result));
+      if (!onlyActual) {
+        const result = await send<SavedPayment>(`/api/instalments/${instalment.id}`, "PATCH", {
+          amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
+          dateReceived: markPaid ? dateReceived || today : dateReceived || null,
+          method: method || null,
+          reference: reference || null,
+          notes: notes || null,
+          markPaid,
+        });
+        setSaved(formValues(result));
+        paymentSaved = true;
+      }
+      if (actualChanged) {
+        try {
+          const { entries } = await send<{ entries: SavedActualPayment[] }>(
+            `/api/instalments/${instalment.id}/actual-payments`,
+            "PUT",
+            { entries: draftsPayload(actual) },
+          );
+          setSavedActual(entries);
+          setActual(toDrafts(entries));
+        } catch (err) {
+          if (!paymentSaved) throw err;
+          throw new Error(
+            `Payment saved, but the actual payment was not: ${err instanceof Error ? err.message : "Something went wrong. Try again."}`,
+          );
+        }
+      }
       if (files.length) await uploadProofFiles(instalment.id, files);
-      toast.success(markPaid ? "Marked paid. Waiting for verification." : "Payment saved. Waiting for verification.");
+      toast.success(
+        onlyActual
+          ? "Actual payment saved."
+          : markPaid
+            ? "Marked paid. Waiting for verification."
+            : "Payment saved. Waiting for verification.",
+      );
       setFiles([]);
       setOpen(false);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the payment");
+      // The payment itself went through: show it on the page behind the (still open) dialog.
+      if (paymentSaved) router.refresh();
     } finally {
       setPending(false);
     }
@@ -128,6 +190,7 @@ export function PaymentDialog({
     setMethod(saved.method);
     setReference(saved.reference);
     setNotes(saved.notes);
+    setActual(toDrafts(savedActual));
     setFiles([]);
     setError(null);
     setOpen(true);
@@ -204,6 +267,20 @@ export function PaymentDialog({
                   placeholder="Cheque or transfer reference"
                 />
               </FormField>
+            </div>
+            {/* What was really paid, in any currencies. Reference only: never summed, converted or counted. */}
+            <div role="group" aria-labelledby={`actual-label-${instalment.id}`} className="grid min-w-0 content-start gap-1.5">
+              <p id={`actual-label-${instalment.id}`} className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] leading-4 font-medium text-foreground">
+                Actual payment{" "}
+                <span className="text-xs font-normal text-muted-foreground">For reference only. Not counted in any totals.</span>
+              </p>
+              <ActualPaymentsEditor
+                idPrefix={`actual-${instalment.id}`}
+                value={actual}
+                onChange={setActual}
+                currencies={currencies}
+                disabled={pending}
+              />
             </div>
             <FormField label="Notes" htmlFor={`notes-${instalment.id}`} optional>
               <Textarea id={`notes-${instalment.id}`} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} />
@@ -288,6 +365,10 @@ function formValues(row: SavedPayment) {
     reference: row.reference ?? "",
     notes: row.notes ?? "",
   };
+}
+
+function actualKey(entries: SavedActualPayment[]) {
+  return entries.map((entry) => `${entry.id}:${entry.currency}:${entry.amount}`).join("|");
 }
 
 function sameValues(a: ReturnType<typeof formValues>, b: ReturnType<typeof formValues>) {

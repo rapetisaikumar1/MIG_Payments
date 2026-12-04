@@ -148,6 +148,9 @@ model Instalment {
   updatedAt           DateTime           @updatedAt
   updatedById         String?
   proofs              PaymentProof[]
+  // Reference-only notes of what was actually paid (any currency). Never used in any
+  // amount, total, status, report, export, sync or verification.
+  actualPayments      ActualPayment[]
 
   @@unique([planId, sequence])
   @@index([dueDate])
@@ -228,6 +231,41 @@ model PaymentMethod {
   updatedAt DateTime @updatedAt
 
   @@index([active, sortOrder])
+}
+
+// The currencies offered for actual payment entries, managed in-app (currency:manage).
+// Separate from the "Currency" enum used by consultants and plans. "ActualPayment"."currency"
+// is plain text holding the code an entry was saved with, so turning a currency off never
+// rewrites past entries. Codes are 3 uppercase letters and never change after creation.
+model PaymentCurrency {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sortOrder])
+}
+
+// What was actually paid for an instalment, as reference information only (e.g. INR 50,000
+// paid towards a CAD instalment). STRICTLY reference data: never part of any calculation,
+// total, status, report, CSV, Google Sheets sync or verification.
+model ActualPayment {
+  id           String     @id @default(cuid())
+  instalmentId String
+  instalment   Instalment @relation(fields: [instalmentId], references: [id], onDelete: Cascade)
+  // The currency code as entered; kept even if that currency is later turned off.
+  currency     String
+  amount       Decimal    @db.Decimal(15, 2)
+  position     Int        @default(0)
+  // Plain column (no foreign key) so removing users never touches entries.
+  createdById  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([instalmentId])
 }
 
 model LoginAttempt {

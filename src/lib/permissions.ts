@@ -18,6 +18,7 @@ export type Action =
   | "payment:verify"
   | "payment:verify_own"
   | "payment_method:manage"
+  | "currency:manage"
   | "report:view"
   | "report:export"
   | "audit:view"
@@ -47,6 +48,7 @@ export const ALL_ACTIONS: readonly Action[] = [
   "payment:verify",
   "payment:verify_own",
   "payment_method:manage",
+  "currency:manage",
   "report:view",
   "report:export",
   "audit:view",
@@ -129,6 +131,18 @@ export const PERMISSION_MODULES: readonly PermissionModule[] = [
         action: "payment_method:manage",
         label: "Manage payment methods",
         description: "Add, rename, reorder, turn off and delete payment methods.",
+      },
+    ],
+  },
+  {
+    key: "currencies",
+    label: "Currencies",
+    description: "The currencies offered for actual payment entries.",
+    actions: [
+      {
+        action: "currency:manage",
+        label: "Manage currencies",
+        description: "Add, rename, turn off and turn on currencies.",
       },
     ],
   },
@@ -319,6 +333,7 @@ const PAGE_ACCESS: readonly { path: string; action: Action }[] = [
   { path: "/roles", action: "role:view" },
   { path: "/sync", action: "sync:run" },
   { path: "/payment-methods", action: "payment_method:manage" },
+  { path: "/currencies", action: "currency:manage" },
 ];
 export const ACCOUNT_PATH = "/account/password";
 

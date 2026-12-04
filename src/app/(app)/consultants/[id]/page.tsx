@@ -20,7 +20,9 @@ import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS, planStatusLabel, writeOffCents } from "@/lib/closure";
 import { formatMoney } from "@/lib/money";
+import { formatActualPayment } from "@/lib/actual-payments-client";
 import { getConsultant } from "@/lib/queries";
+import { listActiveCurrencies } from "@/lib/services/currencies";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import type { InstalmentView } from "@/lib/serialize";
 import { can } from "@/lib/permissions";
@@ -39,7 +41,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function ConsultantPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePagePermission("consultant:view");
   const { id } = await params;
-  const [consultant, methods] = await Promise.all([getConsultant(id), listActivePaymentMethodNames()]);
+  const [consultant, methods, currencies] = await Promise.all([
+    getConsultant(id),
+    listActivePaymentMethodNames(),
+    listActiveCurrencies(),
+  ]);
   if (!consultant) notFound();
   const canEdit = user ? can(user, "consultant:edit") : false;
   const canPlan = user ? can(user, "plan:create") : false;
@@ -298,6 +304,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                           {instalment.method ? ` · ${instalment.method}` : null}
                           {instalment.reference ? ` · ${instalment.reference}` : null}
                         </p>
+                        <ActualPaidAs entries={instalment.actualPayments} />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <StatusBadge status={instalment.status} />
                           {instalment.verificationStatus !== "NONE" ? <VerificationBadge status={instalment.verificationStatus} /> : null}
@@ -306,7 +313,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                             {canUpdate(instalment) ? (
                               <>
                                 {attachButton(instalment)}
-                                <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} instalment={instalment} />
+                                <PaymentDialog currency={plan.currency} consultantName={consultant.name} today={today} methods={methods} currencies={currencies} instalment={instalment} />
                               </>
                             ) : null}
                           </div>
@@ -351,6 +358,8 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               currency={plan.currency}
                               className={cn(!instalment.amountReceivedCents && "text-muted-foreground")}
                             />
+                            {/* As wide as the column (w-0 min-w-full: it never widens it), wrapping between entries. */}
+                            <ActualPaidAs entries={instalment.actualPayments} className="w-0 min-w-full whitespace-normal" />
                           </TableCell>
                           <TableCell className="text-right tabular">
                             {hasLeftToPay(instalment) ? (
@@ -415,6 +424,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                                   consultantName={consultant.name}
                                   today={today}
                                   methods={methods}
+                                  currencies={currencies}
                                   instalment={instalment}
                                 />
                               )}
@@ -489,6 +499,29 @@ function VerificationCell({
         </span>
       ) : null}
     </span>
+  );
+}
+
+/**
+ * Saved actual payment entries as a muted line ("Paid as INR 50,000.00 · CAD 300.00"), nothing when
+ * there are none. Reference only: shown entry by entry, never summed or converted.
+ */
+function ActualPaidAs({ entries, className }: { entries: InstalmentView["actualPayments"]; className?: string }) {
+  if (!entries.length) return null;
+  return (
+    <p className={cn("text-xs text-muted-foreground", className)} data-slot="actual-paid-as">
+      Paid as{" "}
+      {entries.map((entry, index) => (
+        <span key={entry.id}>
+          {index ? " " : null}
+          {/* The "·" stays with the entry before it, so a wrapped line never starts with one. */}
+          <span className="tabular inline-block max-w-full [overflow-wrap:anywhere]">
+            {formatActualPayment(entry)}
+            {index < entries.length - 1 ? <span className="text-subtle-foreground"> ·</span> : null}
+          </span>
+        </span>
+      ))}
+    </p>
   );
 }
 

@@ -1,0 +1,586 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import {
+  CURRENCY_CODE_LOCKED_MESSAGE,
+  createCurrency,
+  listActiveCurrencies,
+  listCurrencies,
+  updateCurrency,
+} from "@/lib/services/currencies";
+import { actualPaymentsFor, parseActualAmount, saveActualPayments } from "@/lib/services/actual-payments";
+import { createConsultant, setConsultantArchived } from "@/lib/services/consultants";
+import { closePlanEarly, createPlan, updatePlan } from "@/lib/services/plans";
+import { recordPayment } from "@/lib/services/payments";
+import { verifyPayment } from "@/lib/services/verification";
+import { getConsultant, getOverview, listMonthInstalments, listVerificationQueue, runReport } from "@/lib/queries";
+import { summarizeMonth } from "@/lib/month-summary";
+import { GET as listRoute, POST as createRoute } from "@/app/api/currencies/route";
+import { PATCH as patchRoute } from "@/app/api/currencies/[id]/route";
+import { PUT as saveRoute } from "@/app/api/instalments/[id]/actual-payments/route";
+import {
+  asActor,
+  DEFAULT_CURRENCIES,
+  jsonRequest,
+  makeRole,
+  makeUser,
+  params,
+  resetDb,
+  setToken,
+  signInAs,
+} from "./helpers";
+
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: () => {
+      const value = (globalThis as { __migToken?: string }).__migToken;
+      return value ? { name: "mig_session", value } : undefined;
+    },
+    set: () => {},
+    delete: () => {},
+  }),
+}));
+
+beforeEach(async () => {
+  await resetDb();
+  setToken(undefined);
+});
+
+const DEFAULT_CODES = DEFAULT_CURRENCIES.map((currency) => currency.code);
+
+/** Admin (plans + verification), staff (records payments) and a CAD plan for "Charvi". */
+async function setup(prefix = "ap") {
+  const admin = asActor(await makeUser("ADMIN", `${prefix}-admin@example.com`));
+  const staff = asActor(await makeUser("ACCOUNTS_STAFF", `${prefix}-staff@example.com`));
+  const consultant = await createConsultant(admin, { name: "Charvi", currency: "CAD" });
+  const plan = await createPlan(admin, consultant.id, {
+    label: "Charvi placement",
+    instalments: [
+      { dueDate: "2026-03-01", amountCents: 100_000 },
+      { dueDate: "2026-04-01", amountCents: 100_000 },
+      { dueDate: "2026-05-01", amountCents: 100_000 },
+    ],
+  });
+  return { admin, staff, consultant, plan, first: plan.instalments[0], second: plan.instalments[1] };
+}
+
+async function entriesOf(instalmentId: string) {
+  return prisma.actualPayment.findMany({ where: { instalmentId }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
+}
+
+/** A copy without the actualPayments field, to compare everything else. */
+function withoutEntries<T extends { actualPayments: unknown }>(row: T): Omit<T, "actualPayments"> {
+  const copy: Partial<T> = { ...row };
+  delete copy.actualPayments;
+  return copy as Omit<T, "actualPayments">;
+}
+
+/** A report without its generatedAt time, which differs on every run. */
+function withoutTimestamp<T extends { generatedAt: string }>(report: T): Omit<T, "generatedAt"> {
+  const copy: Partial<T> = { ...report };
+  delete copy.generatedAt;
+  return copy as Omit<T, "generatedAt">;
+}
+
+function apAudit(instalmentId: string) {
+  return prisma.auditLog.findMany({
+    where: { entityType: "ActualPayment", entityId: instalmentId },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Currencies
+// ---------------------------------------------------------------------------
+
+describe("currency list", () => {
+  it("is seeded with five active currencies in order, locked away from the Data API", async () => {
+    expect(await listActiveCurrencies()).toEqual(DEFAULT_CURRENCIES.map(({ code, name }) => ({ code, name })));
+    const [rls] = await prisma.$queryRaw<{ relrowsecurity: boolean }[]>`
+      SELECT relrowsecurity FROM pg_class WHERE relname = 'PaymentCurrency'`;
+    expect(rls.relrowsecurity).toBe(true);
+    const [rlsEntries] = await prisma.$queryRaw<{ relrowsecurity: boolean }[]>`
+      SELECT relrowsecurity FROM pg_class WHERE relname = 'ActualPayment'`;
+    expect(rlsEntries.relrowsecurity).toBe(true);
+    const anon = await prisma.$queryRaw<{ exists: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') AS "exists"`;
+    if (anon[0].exists) {
+      for (const table of ['"PaymentCurrency"', '"ActualPayment"']) {
+        const [grant] = await prisma.$queryRaw<{ can: boolean }[]>`SELECT has_table_privilege('anon', ${table}::text, 'SELECT') AS "can"`;
+        expect(grant.can).toBe(false);
+      }
+    }
+  });
+
+  it("enforces code shape, name length and positive amounts in the database too", async () => {
+    await expect(prisma.paymentCurrency.create({ data: { code: "usd1", name: "Bad" } })).rejects.toThrow();
+    await expect(prisma.paymentCurrency.create({ data: { code: "JPY", name: " " } })).rejects.toThrow();
+    const { first } = await setup("db");
+    await expect(prisma.actualPayment.create({ data: { instalmentId: first.id, currency: "INR", amount: "0" } })).rejects.toThrow();
+    await expect(prisma.actualPayment.create({ data: { instalmentId: first.id, currency: "inr", amount: "1" } })).rejects.toThrow();
+  });
+
+  it("adds a currency at the end, uppercasing the code, and refuses duplicates in any case", async () => {
+    const actor = asActor(await makeUser("SUPER_ADMIN", "cur-super@example.com"));
+    const created = await createCurrency(actor, { code: " aud ", name: " Australian dollar " });
+    expect(created).toMatchObject({ code: "AUD", name: "Australian dollar", active: true, usageCount: 0, sortOrder: 60 });
+    expect((await listActiveCurrencies()).map((row) => row.code)).toEqual([...DEFAULT_CODES, "AUD"]);
+
+    await expect(createCurrency(actor, { code: "usd", name: "Dollar again" })).rejects.toThrow("USD is already in the list");
+    await expect(createCurrency(actor, { code: "Aud", name: "Again" })).rejects.toThrow("AUD is already in the list");
+    for (const code of ["US", "USDT", "U1D", ""]) {
+      await expect(createCurrency(actor, { code, name: "Bad" })).rejects.toThrow(/three-letter currency code/);
+    }
+    await expect(createCurrency(actor, { code: "JPY", name: "" })).rejects.toThrow(/Enter a name/);
+    await expect(createCurrency(actor, { code: "JPY", name: "x".repeat(41) })).rejects.toThrow(/at most 40/);
+
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { entityType: "PaymentCurrency", entityId: created.id } });
+    expect(audit).toMatchObject({ action: "CREATE", summary: "Added currency AUD (Australian dollar)" });
+    expect(audit.after).toMatchObject({ code: "AUD", name: "Australian dollar", active: true });
+  });
+
+  it("renames and turns currencies off and on; the code never changes", async () => {
+    const actor = asActor(await makeUser("SUPER_ADMIN", "cur-edit@example.com"));
+    const renamed = await updateCurrency(actor, "cur_inr", { name: "Rupee" });
+    expect(renamed).toMatchObject({ code: "INR", name: "Rupee", active: true });
+    const off = await updateCurrency(actor, "cur_inr", { active: false });
+    expect(off.active).toBe(false);
+    expect((await listActiveCurrencies()).map((row) => row.code)).not.toContain("INR");
+    expect((await listCurrencies(actor)).find((row) => row.code === "INR")).toMatchObject({ active: false });
+    const on = await updateCurrency(actor, "cur_inr", { active: true });
+    expect(on.active).toBe(true);
+
+    await expect(updateCurrency(actor, "cur_inr", { code: "IND" })).rejects.toThrow(CURRENCY_CODE_LOCKED_MESSAGE);
+    // Sending the same code back (any case) is harmless.
+    expect(await updateCurrency(actor, "cur_inr", { code: "inr", name: "Indian rupee" })).toMatchObject({ code: "INR", name: "Indian rupee" });
+    await expect(updateCurrency(actor, "cur_missing", { name: "X" })).rejects.toBeInstanceOf(NotFoundError);
+
+    const summaries = (
+      await prisma.auditLog.findMany({ where: { entityType: "PaymentCurrency", entityId: "cur_inr" }, orderBy: { createdAt: "asc" } })
+    ).map((row) => row.summary);
+    expect(summaries).toEqual([
+      "Updated currency INR: renamed from Indian rupee to Rupee",
+      "Updated currency INR: turned off",
+      "Updated currency INR: turned on",
+      "Updated currency INR: renamed from Rupee to Indian rupee",
+    ]);
+
+    // A no-op writes nothing.
+    await updateCurrency(actor, "cur_inr", { active: true });
+    expect(await prisma.auditLog.count({ where: { entityType: "PaymentCurrency", entityId: "cur_inr" } })).toBe(4);
+  });
+
+  it("counts the entries saved with each code", async () => {
+    const actor = asActor(await makeUser("SUPER_ADMIN", "cur-usage@example.com"));
+    const { staff, first, second } = await setup("usage");
+    await saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "100" }, { currency: "INR", amount: "200" }] });
+    await saveActualPayments(staff, second.id, { entries: [{ currency: "USD", amount: "5" }] });
+    const usage = Object.fromEntries((await listCurrencies(actor)).map((row) => [row.code, row.usageCount]));
+    expect(usage).toEqual({ USD: 1, CAD: 0, INR: 2, EUR: 0, GBP: 0 });
+  });
+
+  it("needs currency:manage for management; Super Admin has it, no other system role does", async () => {
+    for (const key of ["ADMIN", "ACCOUNTS_STAFF", "VIEWER"] as const) {
+      const actor = asActor(await makeUser(key, `cur-${key.toLowerCase()}@example.com`));
+      expect(actor.permissions).not.toContain("currency:manage");
+      await expect(listCurrencies(actor)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(createCurrency(actor, { code: "JPY", name: "Yen" })).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(updateCurrency(actor, "cur_usd", { active: false })).rejects.toBeInstanceOf(ForbiddenError);
+    }
+    expect(await prisma.auditLog.count({ where: { entityType: "PaymentCurrency" } })).toBe(0);
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "cur-rbac-super@example.com"));
+    expect(superAdmin.permissions).toContain("currency:manage");
+
+    const role = await makeRole("Currency manager", ["currency:manage"]);
+    const manager = asActor(await makeUser({ roleId: role.id }, "cur-manager@example.com"));
+    expect(manager.permissions).toEqual(["currency:manage"]);
+    expect((await createCurrency(manager, { code: "JPY", name: "Japanese yen" })).code).toBe("JPY");
+  });
+
+  it("guards the API routes: 401 signed out, 403 without the permission, JSON for a manager", async () => {
+    const calls: [string, () => Promise<Response>][] = [
+      ["GET /api/currencies", () => listRoute()],
+      ["POST /api/currencies", () => createRoute(jsonRequest("/api/currencies", "POST", { code: "JPY", name: "Yen" }))],
+      ["PATCH /api/currencies/:id", () => patchRoute(jsonRequest("/api/currencies/cur_gbp", "PATCH", { active: false }), params({ id: "cur_gbp" }))],
+    ];
+    for (const [label, call] of calls) {
+      setToken(undefined);
+      expect([label, (await call()).status]).toEqual([label, 401]);
+    }
+    await signInAs(await makeUser("ADMIN", "cur-route-admin@example.com"));
+    for (const [label, call] of calls) {
+      const res = await call();
+      expect([label, res.status]).toEqual([label, 403]);
+    }
+
+    await signInAs(await makeUser("SUPER_ADMIN", "cur-route-super@example.com"));
+    const listed = await listRoute();
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { code: string }[]).map((row) => row.code)).toEqual(DEFAULT_CODES);
+
+    const created = await createRoute(jsonRequest("/api/currencies", "POST", { code: "jpy", name: "Japanese yen" }));
+    expect(created.status).toBe(201);
+    const view = (await created.json()) as { id: string };
+    expect(view).toMatchObject({ code: "JPY", name: "Japanese yen", active: true, usageCount: 0 });
+
+    const duplicate = await createRoute(jsonRequest("/api/currencies", "POST", { code: "JPY", name: "Yen" }));
+    expect(duplicate.status).toBe(400);
+    expect(await duplicate.json()).toEqual({ error: "JPY is already in the list" });
+
+    const patched = await patchRoute(jsonRequest(`/api/currencies/${view.id}`, "PATCH", { active: false }), params({ id: view.id }));
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({ id: view.id, active: false });
+
+    const recode = await patchRoute(jsonRequest(`/api/currencies/${view.id}`, "PATCH", { code: "YEN" }), params({ id: view.id }));
+    expect(recode.status).toBe(400);
+    expect(await recode.json()).toEqual({ error: CURRENCY_CODE_LOCKED_MESSAGE });
+
+    const missing = await patchRoute(jsonRequest("/api/currencies/nope", "PATCH", { name: "X" }), params({ id: "nope" }));
+    expect(missing.status).toBe(404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Actual payment entries
+// ---------------------------------------------------------------------------
+
+describe("amount parsing", () => {
+  it("accepts plain, comma-grouped and one/two-decimal amounts", () => {
+    expect(parseActualAmount("50000").toFixed(2)).toBe("50000.00");
+    expect(parseActualAmount("50,000.00").toFixed(2)).toBe("50000.00");
+    expect(parseActualAmount("300.5").toFixed(2)).toBe("300.50");
+    expect(parseActualAmount("0.01").toFixed(2)).toBe("0.01");
+    expect(parseActualAmount("007").toFixed(2)).toBe("7.00");
+    expect(parseActualAmount("9,999,999,999,999.99").toFixed(2)).toBe("9999999999999.99");
+  });
+
+  it("rejects zero, negatives, too many decimals, junk and amounts that are too large", () => {
+    for (const bad of ["0", "0.00", "-5", "1.234", "abc", "1e5", "12.", ".5", "$5", "1.2.3"]) {
+      expect(() => parseActualAmount(bad), bad).toThrow(ValidationError);
+    }
+    expect(() => parseActualAmount("10000000000000")).toThrow(/too large/);
+    expect(() => parseActualAmount("0", 3)).toThrow(/^Actual payment 3:/);
+  });
+});
+
+describe("saveActualPayments", () => {
+  it("adds, updates, removes and reorders entries by full replace, and returns them in order", async () => {
+    const { staff, first } = await setup();
+    const added = await saveActualPayments(staff, first.id, {
+      entries: [
+        { currency: "inr", amount: "50,000" },
+        { currency: "INR", amount: "25000.5" },
+        { currency: "USD", amount: "300" },
+      ],
+    });
+    expect(added.map(({ currency, amount }) => ({ currency, amount }))).toEqual([
+      { currency: "INR", amount: "50000.00" },
+      { currency: "INR", amount: "25000.50" },
+      { currency: "USD", amount: "300.00" },
+    ]);
+    const stored = await entriesOf(first.id);
+    expect(stored.map((row) => row.position)).toEqual([0, 1, 2]);
+    expect(stored.every((row) => row.createdById === staff.id)).toBe(true);
+
+    // Reorder (USD first), change the second INR, drop the first INR, add a EUR.
+    const [inr1, inr2, usd] = added;
+    const saved = await saveActualPayments(staff, first.id, {
+      entries: [
+        { id: usd.id, currency: "USD", amount: "300.00" },
+        { id: inr2.id, currency: "INR", amount: "26,000" },
+        { currency: "EUR", amount: "10" },
+      ],
+    });
+    expect(saved).toEqual([
+      { id: usd.id, currency: "USD", amount: "300.00" },
+      { id: inr2.id, currency: "INR", amount: "26000.00" },
+      { id: expect.any(String), currency: "EUR", amount: "10.00" },
+    ]);
+    expect(await prisma.actualPayment.findUnique({ where: { id: inr1.id } })).toBeNull();
+    expect((await entriesOf(first.id)).map((row) => row.position)).toEqual([0, 1, 2]);
+
+    // Empty list removes everything.
+    expect(await saveActualPayments(staff, first.id, { entries: [] })).toEqual([]);
+    expect(await entriesOf(first.id)).toHaveLength(0);
+  });
+
+  it("writes one readable audit row per added, changed or removed entry, and nothing for a no-op", async () => {
+    const { staff, first } = await setup("audit");
+    const added = await saveActualPayments(staff, first.id, {
+      entries: [{ currency: "INR", amount: "50000" }, { currency: "USD", amount: "1234567.8" }],
+    });
+    // Rows written in one transaction can share a timestamp, so compare without relying on order.
+    const created = await apAudit(first.id);
+    expect(created.map((row) => [row.action, row.summary]).sort()).toEqual([
+      ["CREATE", "Added actual payment INR 50,000.00 to instalment 1 for Charvi"],
+      ["CREATE", "Added actual payment USD 1,234,567.80 to instalment 1 for Charvi"],
+    ]);
+    expect(created.find((row) => row.summary.includes("INR"))?.after).toEqual({ currency: "INR", amount: "50000.00" });
+    expect(created.every((row) => row.actorId === staff.id)).toBe(true);
+
+    // Same list again (amount spelled differently but equal): nothing written.
+    await saveActualPayments(staff, first.id, {
+      entries: [
+        { id: added[0].id, currency: "INR", amount: "50,000.00" },
+        { id: added[1].id, currency: "usd", amount: "1234567.80" },
+      ],
+    });
+    expect(await apAudit(first.id)).toHaveLength(2);
+
+    await saveActualPayments(staff, first.id, { entries: [{ id: added[0].id, currency: "EUR", amount: "600" }] });
+    const firstIds = new Set(created.map((row) => row.id));
+    const later = (await apAudit(first.id))
+      .filter((row) => !firstIds.has(row.id))
+      .map((row) => [row.action, row.summary, row.before, row.after]);
+    expect(later).toHaveLength(2);
+    expect(later).toEqual(
+      expect.arrayContaining([
+        ["DELETE", "Removed actual payment USD 1,234,567.80 from instalment 1 for Charvi", { currency: "USD", amount: "1234567.80" }, null],
+        [
+          "UPDATE",
+          "Changed actual payment on instalment 1 for Charvi from INR 50,000.00 to EUR 600.00",
+          { currency: "INR", amount: "50000.00" },
+          { currency: "EUR", amount: "600.00" },
+        ],
+      ]),
+    );
+
+    // Swapping two kept entries is one "Reordered" row.
+    const [eur] = await entriesOf(first.id);
+    const [, usd] = await saveActualPayments(staff, first.id, {
+      entries: [{ id: eur.id, currency: "EUR", amount: "600" }, { currency: "USD", amount: "1" }],
+    });
+    const countBefore = (await apAudit(first.id)).length;
+    await saveActualPayments(staff, first.id, {
+      entries: [{ id: usd.id, currency: "USD", amount: "1" }, { id: eur.id, currency: "EUR", amount: "600" }],
+    });
+    const afterSwap = await apAudit(first.id);
+    expect(afterSwap).toHaveLength(countBefore + 1);
+    expect(afterSwap.find((row) => row.summary.startsWith("Reordered"))).toMatchObject({
+      action: "UPDATE",
+      summary: "Reordered actual payments on instalment 1 for Charvi",
+      before: { order: ["EUR 600.00", "USD 1.00"] },
+      after: { order: ["USD 1.00", "EUR 600.00"] },
+    });
+  });
+
+  it("allows several entries in the same or different currencies, up to 20", async () => {
+    const { staff, first } = await setup("many");
+    const twenty = Array.from({ length: 20 }, (_, index) => ({ currency: index % 2 ? "INR" : "USD", amount: `${index + 1}` }));
+    expect(await saveActualPayments(staff, first.id, { entries: twenty })).toHaveLength(20);
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [...twenty, { currency: "USD", amount: "1" }] }),
+    ).rejects.toThrow(/at most 20/);
+    expect(await entriesOf(first.id)).toHaveLength(20);
+  });
+
+  it("rejects bad amounts and currencies outside the list, saving nothing", async () => {
+    const { staff, first } = await setup("bad");
+    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "0" }] })).rejects.toThrow(
+      /^Actual payment 1:/,
+    );
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "5" }, { currency: "INR", amount: "1.999" }] }),
+    ).rejects.toThrow(/^Actual payment 2:/);
+    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "JPY", amount: "5" }] })).rejects.toThrow(
+      "Actual payment 1: choose a currency from the list",
+    );
+    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "", amount: "5" }] })).rejects.toThrow();
+    await expect(saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "" }] })).rejects.toThrow();
+    await expect(saveActualPayments(staff, first.id, {})).rejects.toThrow();
+    await expect(saveActualPayments(staff, "missing", { entries: [] })).rejects.toBeInstanceOf(NotFoundError);
+    expect(await entriesOf(first.id)).toHaveLength(0);
+    expect(await apAudit(first.id)).toHaveLength(0);
+  });
+
+  it("refuses a turned-off currency for new entries but keeps and edits entries already saved with it", async () => {
+    const { staff, first } = await setup("inactive");
+    const superAdmin = asActor(await makeUser("SUPER_ADMIN", "inactive-super@example.com"));
+    const [kept] = await saveActualPayments(staff, first.id, { entries: [{ currency: "GBP", amount: "100" }] });
+    await updateCurrency(superAdmin, "cur_gbp", { active: false });
+
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "100" }, { currency: "GBP", amount: "5" }] }),
+    ).rejects.toThrow("Actual payment 2: choose a currency from the list");
+
+    const edited = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "150" }] });
+    expect(edited).toEqual([{ id: kept.id, currency: "GBP", amount: "150.00" }]);
+
+    // Switching it to an active currency works; switching back to GBP then does not.
+    const switched = await saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "EUR", amount: "150" }] });
+    expect(switched[0].currency).toBe("EUR");
+    await expect(
+      saveActualPayments(staff, first.id, { entries: [{ id: kept.id, currency: "GBP", amount: "150" }] }),
+    ).rejects.toThrow("Actual payment 1: choose a currency from the list");
+  });
+
+  it("rejects an id from another instalment, an unknown id, or the same id twice", async () => {
+    const { staff, first, second } = await setup("ids");
+    const [other] = await saveActualPayments(staff, second.id, { entries: [{ currency: "USD", amount: "1" }] });
+    const [mine] = await saveActualPayments(staff, first.id, { entries: [{ currency: "USD", amount: "2" }] });
+    for (const entries of [
+      [{ id: other.id, currency: "USD", amount: "1" }],
+      [{ id: "not-a-real-id", currency: "USD", amount: "1" }],
+      [
+        { id: mine.id, currency: "USD", amount: "2" },
+        { id: mine.id, currency: "USD", amount: "3" },
+      ],
+    ]) {
+      await expect(saveActualPayments(staff, first.id, { entries })).rejects.toBeInstanceOf(ValidationError);
+    }
+    expect(await saveActualPayments(staff, second.id, { entries: [{ id: other.id, currency: "USD", amount: "1" }] })).toEqual([
+      { id: other.id, currency: "USD", amount: "1.00" },
+    ]);
+    expect((await entriesOf(first.id)).map((row) => row.id)).toEqual([mine.id]);
+  });
+
+  it("needs payment:record: Accounts Staff and Admin can, Viewer and a currency-only role cannot", async () => {
+    const { admin, first } = await setup("perm");
+    expect(admin.permissions).toContain("payment:record");
+    expect(await saveActualPayments(admin, first.id, { entries: [{ currency: "CAD", amount: "1" }] })).toHaveLength(1);
+
+    const viewer = asActor(await makeUser("VIEWER", "perm-viewer@example.com"));
+    await expect(saveActualPayments(viewer, first.id, { entries: [] })).rejects.toBeInstanceOf(ForbiddenError);
+    const role = await makeRole("Currency only", ["currency:manage"]);
+    const currencyOnly = asActor(await makeUser({ roleId: role.id }, "perm-currency@example.com"));
+    await expect(saveActualPayments(currencyOnly, first.id, { entries: [] })).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await entriesOf(first.id)).toHaveLength(1);
+  });
+
+  it("is refused when the consultant is archived, the plan is cancelled or closed early, or the instalment is waived", async () => {
+    const entries = [{ currency: "INR", amount: "10" }];
+
+    const archived = await setup("arch");
+    await setConsultantArchived(archived.admin, archived.consultant.id, true);
+    await expect(saveActualPayments(archived.staff, archived.first.id, { entries })).rejects.toThrow(/archived/);
+
+    await resetDb();
+    const cancelled = await setup("cancel");
+    await updatePlan(cancelled.admin, cancelled.plan.id, { status: "CANCELLED" });
+    await expect(saveActualPayments(cancelled.staff, cancelled.first.id, { entries })).rejects.toThrow(/plan is closed/);
+
+    await resetDb();
+    const closed = await setup("closed");
+    await closePlanEarly(closed.admin, closed.plan.id, { reason: "SETTLEMENT", notes: "Agreed", closureDate: "2026-02-15" });
+    await expect(saveActualPayments(closed.staff, closed.first.id, { entries })).rejects.toThrow(/plan is closed/);
+
+    await resetDb();
+    const waived = await setup("waived");
+    await prisma.instalment.update({ where: { id: waived.first.id }, data: { waived: true } });
+    await expect(saveActualPayments(waived.staff, waived.first.id, { entries })).rejects.toThrow(/written off/);
+    // The other instalments of that plan still accept entries.
+    expect(await saveActualPayments(waived.staff, waived.second.id, { entries })).toHaveLength(1);
+    expect(await prisma.actualPayment.count({ where: { instalmentId: waived.first.id } })).toBe(0);
+  });
+
+  it("PUT /api/instalments/:id/actual-payments: 401, 403, 400 and { entries } on success", async () => {
+    const { staff, first } = await setup("route");
+    const call = (body: unknown) =>
+      saveRoute(jsonRequest(`/api/instalments/${first.id}/actual-payments`, "PUT", body), params({ id: first.id }));
+
+    expect((await call({ entries: [] })).status).toBe(401);
+    await signInAs(await makeUser("VIEWER", "route-viewer@example.com"));
+    expect((await call({ entries: [] })).status).toBe(403);
+
+    await signInAs(staff);
+    const ok = await call({ entries: [{ currency: "INR", amount: "50,000" }] });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { entries: { id: string; currency: string; amount: string }[] };
+    expect(body).toEqual({ entries: [{ id: expect.any(String), currency: "INR", amount: "50000.00" }] });
+
+    const bad = await call({ entries: [{ currency: "XYZ", amount: "1" }] });
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "Actual payment 1: choose a currency from the list" });
+    const malformed = await saveRoute(
+      new Request(`http://localhost/api/instalments/${first.id}/actual-payments`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: "{",
+      }),
+      params({ id: first.id }),
+    );
+    expect(malformed.status).toBe(400);
+    const missing = await saveRoute(jsonRequest("/api/instalments/nope/actual-payments", "PUT", { entries: [] }), params({ id: "nope" }));
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe("reference only", () => {
+  it("leaves a confirmed payment, its plan and every total byte-for-byte unchanged", async () => {
+    const { admin, staff, consultant, plan, first } = await setup("ref");
+    await recordPayment(staff, first.id, { amountReceived: "1000.00", dateReceived: "2026-03-02", method: "EFT" });
+    await verifyPayment(admin, first.id, { decision: "confirm" });
+
+    const snapshot = async () => {
+      const month = await listMonthInstalments("2026-03");
+      const consultantView = await getConsultant(consultant.id);
+      return {
+        instalments: await prisma.instalment.findMany({ where: { planId: plan.id }, orderBy: { sequence: "asc" } }),
+        plan: await prisma.paymentPlan.findUniqueOrThrow({ where: { id: plan.id } }),
+        consultant: await prisma.consultant.findUniqueOrThrow({ where: { id: consultant.id } }),
+        month: month.map(withoutEntries),
+        monthSummary: summarizeMonth(month),
+        consultantView: {
+          ...consultantView!,
+          plans: consultantView!.plans.map((row) => ({
+            ...row,
+            instalments: row.instalments.map(withoutEntries),
+          })),
+        },
+        overview: await getOverview(),
+        reports: (
+          await Promise.all([
+            ...(["received", "missed", "all", "closed"] as const).map((view) => runReport({ view, basis: "due" })),
+            runReport({ view: "received", basis: "received", from: "2026-03-01", to: "2026-03-31" }),
+          ])
+        ).map(withoutTimestamp),
+        queue: await listVerificationQueue({ status: "CONFIRMED" }),
+        syncJobs: await prisma.syncJob.count(),
+        otherAudit: await prisma.auditLog.count({ where: { NOT: { entityType: "ActualPayment" } } }),
+      };
+    };
+
+    const before = await snapshot();
+    expect(before.instalments[0]).toMatchObject({
+      amountReceivedCents: 100_000,
+      verificationStatus: "CONFIRMED",
+      recordedById: staff.id,
+      verifiedById: admin.id,
+    });
+
+    const saved = await saveActualPayments(staff, first.id, {
+      entries: [
+        { currency: "INR", amount: "60,000" },
+        { currency: "USD", amount: "999999" },
+        { currency: "CAD", amount: "123456.78" },
+      ],
+    });
+    await saveActualPayments(staff, first.id, {
+      entries: [{ id: saved[2].id, currency: "CAD", amount: "5" }, { id: saved[0].id, currency: "INR", amount: "60000" }],
+    });
+
+    const after = await snapshot();
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before));
+
+    // The entries are visible where the UI reads them, in order.
+    const month = await listMonthInstalments("2026-03");
+    expect(month.find((row) => row.instalmentId === first.id)?.actualPayments).toEqual([
+      { id: saved[2].id, currency: "CAD", amount: "5.00" },
+      { id: saved[0].id, currency: "INR", amount: "60000.00" },
+    ]);
+    const consultantView = await getConsultant(consultant.id);
+    const instalments = consultantView!.plans[0].instalments;
+    expect(instalments[0].actualPayments.map((row) => row.amount)).toEqual(["5.00", "60000.00"]);
+    expect(instalments[1].actualPayments).toEqual([]);
+    expect((await actualPaymentsFor([first.id, instalments[1].id])).get(first.id)?.map((row) => row.currency)).toEqual([
+      "CAD",
+      "INR",
+    ]);
+  });
+
+  it("goes with its instalment when the plan is deleted", async () => {
+    const { staff, first, plan } = await setup("cascade");
+    await saveActualPayments(staff, first.id, { entries: [{ currency: "INR", amount: "1" }] });
+    await prisma.paymentPlan.delete({ where: { id: plan.id } });
+    expect(await prisma.actualPayment.count()).toBe(0);
+  });
+});
