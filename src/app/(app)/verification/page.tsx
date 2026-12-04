@@ -16,7 +16,7 @@ import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate } from "@/lib/dates";
 import { listVerificationQueue } from "@/lib/queries";
 import { allowManagerSelfVerification, can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
@@ -27,12 +27,14 @@ export default async function VerificationPage({
 }: {
   searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
-  const user = await requirePagePermission("payment:verify");
   const params = firstParams(await searchParams, ["status", "currency", "q"] as const);
   const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
   const status =
     params.status === "CONFIRMED" || params.status === "REJECTED" || params.status === "ALL" ? params.status : "PENDING";
-  const queue = await listVerificationQueue({ status, currency, q: params.q });
+  // Loaded alongside the session check; used only once the check has passed.
+  const queueLoad = loadEarly(listVerificationQueue({ status, currency, q: params.q }));
+  const user = await requirePagePermission("payment:verify");
+  const queue = await queueLoad;
   const selfCheck = !allowManagerSelfVerification();
 
   // One line per payment once the list itself is at least 62rem wide (a container query, so the

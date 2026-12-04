@@ -17,12 +17,12 @@ import { formatDateTime, formatRelative, initialsFor } from "@/components/users/
 import { NotFoundError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { getSession, requirePagePermission, type SessionUser } from "@/lib/session";
+import { getSession, loadEarly, requirePagePermission, type SessionUser } from "@/lib/session";
 import { getRole, type RoleView } from "@/lib/services/roles";
 import { listUsers, type UserView } from "@/lib/services/users";
 import { cn } from "cn";
 
-async function loadRole(actor: SessionUser, id: string): Promise<RoleView> {
+async function loadRole(actor: Promise<SessionUser>, id: string): Promise<RoleView> {
   try {
     return await getRole(actor, id);
   } catch (error) {
@@ -32,19 +32,26 @@ async function loadRole(actor: SessionUser, id: string): Promise<RoleView> {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  // Started alongside the session check; used only once the check has passed.
+  const roleLoad = loadEarly(prisma.role.findUnique({ where: { id }, select: { name: true } }));
   const actor = await getSession();
   if (!actor || actor.mustChangePassword || !can(actor, "role:view")) return { title: "Role" };
-  const { id } = await params;
-  const role = await prisma.role.findUnique({ where: { id }, select: { name: true } });
+  const role = await roleLoad;
   return { title: role ? `${role.name} role` : "Role" };
 }
 
 export default async function RolePage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requirePagePermission("role:view");
   const { id } = await params;
-  const role = await loadRole(actor, id);
+  // The role and its users load alongside the session check and are returned only once it
+  // has passed. The user list is used only if the role exists (its id is the one asked for)
+  // and the viewer may see users.
+  const check = requirePagePermission("role:view");
+  const usersLoad = loadEarly(listUsers(check, { roleId: id, status: "all" }));
+  const role = await loadRole(check, id);
+  const actor = await check;
   const canViewUsers = can(actor, "user:view");
-  const users = canViewUsers ? await listUsers(actor, { roleId: role.id, status: "all" }) : [];
+  const users = canViewUsers ? await usersLoad : [];
   const editBlocker = roleEditBlocker(actor, role);
   const showDelete = can(actor, "role:manage") && !role.isSystem;
 

@@ -5,15 +5,17 @@ import { PageHeader, SectionHeader } from "@/components/page-header";
 import { StatCard, StatGrid } from "@/components/stat-card";
 import { SyncPanel } from "@/components/sync-panel";
 import { formatTimestamp } from "@/lib/dates";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { getSyncStatus } from "@/lib/google/sync";
 import { cn } from "cn";
 
 export const metadata = { title: "Google sync" };
 
 export default async function SyncPage() {
+  // Loaded alongside the session check; used only once the check has passed.
+  const statusLoad = loadEarly(getSyncStatus());
   await requirePagePermission("sync:run");
-  const status = await getSyncStatus();
+  const status = await statusLoad;
   const statusLabel = status.status === "ready" ? "Configured" : status.status === "invalid" ? "Needs attention" : "Disabled";
   const statusVariant = status.status === "ready" ? "success" : status.status === "invalid" ? "warning" : "neutral";
   return (

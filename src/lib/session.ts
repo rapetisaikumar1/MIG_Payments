@@ -8,6 +8,7 @@ import { ACCOUNT_PATH, assertCan, can, homePathFor, type Action } from "@/lib/pe
 import { sessionUserSelect, toSessionUser, type SessionUser } from "@/lib/session-user";
 
 export type { SessionUser } from "@/lib/session-user";
+export { loadEarly } from "@/lib/session-user";
 
 export const PASSWORD_CHANGE_REQUIRED_MESSAGE = "Change your password to continue";
 

@@ -12,7 +12,7 @@ import { listMonthInstalments } from "@/lib/queries";
 import { listActiveCurrencies } from "@/lib/services/currencies";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import { can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { MonthFilterBar, MonthSummaryStrip } from "./month-summary";
 
@@ -25,12 +25,12 @@ export default async function DashboardPage({
 }) {
   const params = firstParams(await searchParams, ["month", "currency", "show"] as const);
   const requested = params.month && isMonth(params.month) ? params.month : currentMonthISO();
+  // Loaded alongside the session check; used only once the check has passed.
+  const pageLoad = loadEarly(
+    Promise.all([listMonthInstalments(requested), listActivePaymentMethodNames(), listActiveCurrencies()]),
+  );
   const user = await requirePagePermission("dashboard:view");
-  const [rows, methods, currencies] = await Promise.all([
-    listMonthInstalments(requested),
-    listActivePaymentMethodNames(),
-    listActiveCurrencies(),
-  ]);
+  const [rows, methods, currencies] = await pageLoad;
   const canRecord = user ? can(user, "payment:record") : false;
   // Totals always cover the whole month; the filter only narrows the list below them.
   const summary = summarizeMonth(rows);

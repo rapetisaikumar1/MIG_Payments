@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/page-header";
 import { appTimeZone, isDateOnly } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { searchTerm } from "@/lib/queries";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 import { AuditFeed } from "./audit-feed";
@@ -36,12 +36,35 @@ const AUDIT_PARAMS = ["kind", "q", "actor", "action", "entity", "from", "to", "p
 const FILTER_KEYS = ["kind", "q", "actor", "action", "entity", "from", "to"] as const;
 type AuditSearch = Partial<Record<(typeof AUDIT_PARAMS)[number], SearchParamValue>>;
 
+type FilterOptionRow = { kind: "action" | "actor" | "entity"; value: string | null; actorName: string | null };
+
+/**
+ * The Person, Action and Record type choices: every distinct value in the log, sorted by the
+ * database (ascending, no value last), with each person's name. One query (GROUP BY, not
+ * Prisma's in-memory distinct) instead of three, so the page needs fewer connections at once.
+ */
+async function loadFilterOptions() {
+  const rows = await prisma.$queryRaw<FilterOptionRow[]>`
+    SELECT 'actor' AS "kind", "actorEmail" AS "value", MAX("actorName") AS "actorName"
+    FROM "AuditLog" GROUP BY "actorEmail"
+    UNION ALL
+    SELECT 'action', "action", NULL FROM "AuditLog" GROUP BY "action"
+    UNION ALL
+    SELECT 'entity', "entityType", NULL FROM "AuditLog" GROUP BY "entityType"
+    ORDER BY "kind", "value" ASC`;
+  const values = (kind: FilterOptionRow["kind"]) => rows.filter((row) => row.kind === kind);
+  return {
+    actors: values("actor").map((row) => ({ actorEmail: row.value, actorName: row.actorName })),
+    actions: values("action").map((row) => ({ action: row.value ?? "" })),
+    entities: values("entity").map((row) => ({ entityType: row.value ?? "" })),
+  };
+}
+
 export default async function AuditPage({
   searchParams,
 }: {
   searchParams: Promise<AuditSearch>;
 }) {
-  await requirePagePermission("audit:view");
   const params = firstParams(await searchParams, AUDIT_PARAMS);
   const kind: Kind = params.kind === "changes" || params.kind === "sessions" ? params.kind : "all";
   const term = params.q?.trim();
@@ -69,7 +92,8 @@ export default async function AuditPage({
   const where: Prisma.AuditLogWhereInput | undefined = filters.length ? { AND: filters } : undefined;
   const page = parseAuditPage(params.page);
 
-  const [entries, total, actors, actions, entities] = await Promise.all([
+  // Loaded alongside the session check; used only once the check has passed.
+  const pageLoad = loadEarly(Promise.all([
     prisma.auditLog.findMany({
       where,
       // Newest first; id breaks ties so pages don't overlap when timestamps collide.
@@ -90,14 +114,10 @@ export default async function AuditPage({
       },
     }),
     prisma.auditLog.count({ where }),
-    // groupBy (SQL GROUP BY) rather than findMany({ distinct }), which Prisma de-duplicates
-    // in memory after reading every audit row.
-    prisma.auditLog
-      .groupBy({ by: ["actorEmail"], _max: { actorName: true }, orderBy: { actorEmail: "asc" } })
-      .then((groups) => groups.map((group) => ({ actorEmail: group.actorEmail, actorName: group._max.actorName }))),
-    prisma.auditLog.groupBy({ by: ["action"], orderBy: { action: "asc" } }),
-    prisma.auditLog.groupBy({ by: ["entityType"], orderBy: { entityType: "asc" } }),
-  ]);
+    loadFilterOptions(),
+  ]));
+  await requirePagePermission("audit:view");
+  const [entries, total, { actors, actions, entities }] = await pageLoad;
   // The kind switch is a view, not a filter: "Clear" keeps it.
   const filtered = Boolean(term || params.actor || params.action || params.entity || from || to);
   const pageCount = auditPageCount(total);

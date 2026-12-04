@@ -1,11 +1,10 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { requirePageUser } from "@/lib/session";
+import { loadEarly, requirePageUser } from "@/lib/session";
 import { readGoogleConfig } from "@/lib/google/config";
 import { startScheduler } from "@/lib/google/scheduler";
-import { prisma } from "@/lib/prisma";
-import { pendingVerificationWhere } from "@/lib/queries";
+import { countPendingVerification } from "@/lib/queries";
 import { ACCOUNT_PATH, can } from "@/lib/permissions";
 import { PATHNAME_HEADER } from "@/lib/jwt";
 
@@ -13,6 +12,9 @@ export const dynamic = "force-dynamic";
 
 export default async function AuthenticatedLayout({ children }: { children: React.ReactNode }) {
   startScheduler();
+  // The sidebar badge count runs alongside the session check (one database round trip, not
+  // two). It is only shown to users who may verify payments, as below.
+  const pendingCount = loadEarly(countPendingVerification());
   // The account page itself must render while a password change is pending; every other
   // page is sent there first (pages re-check via requirePageUser on client navigation).
   const user = await requirePageUser({ allowPasswordChange: true });
@@ -29,7 +31,7 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
   // sidebar shows no nav items; the account menu (Change password / Sign out) still works.
   const navPermissions = user.mustChangePassword ? [] : user.permissions;
   const pendingVerification = navPermissions.length > 0 && can(user, "payment:verify")
-    ? await prisma.instalment.count({ where: pendingVerificationWhere })
+    ? await pendingCount
     : 0;
   return (
     <AppShell

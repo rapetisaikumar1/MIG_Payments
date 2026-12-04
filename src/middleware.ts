@@ -43,7 +43,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname.startsWith("/api/") && !SAFE_METHODS.has(request.method) && isCrossOrigin(request)) {
-    return NextResponse.json({ error: "Cross-site request blocked" }, { status: 403 });
+    return NextResponse.json({ error: "Cross-site request blocked" }, { status: 403, headers: { "cache-control": "no-store" } });
   }
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
@@ -81,7 +81,7 @@ export async function middleware(request: NextRequest) {
 
   if (!valid) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+      return NextResponse.json({ error: "Sign in required" }, { status: 401, headers: { "cache-control": "no-store" } });
     }
     const url = request.nextUrl.clone();
     url.pathname = "/login";

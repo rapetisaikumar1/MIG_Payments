@@ -13,7 +13,7 @@ import { Money } from "@/components/money";
 import { PageHeader } from "@/components/page-header";
 import { listConsultants, type ConsultantStatus } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
@@ -26,13 +26,11 @@ export default async function ConsultantsPage({
 }) {
   const params = firstParams(await searchParams, ["q", "currency", "archived"] as const);
   const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
+  // Loaded alongside the session check; used only once the check has passed.
+  const consultantsLoad = loadEarly(listConsultants({ q: params.q, currency, archived: params.archived === "1" }));
   const user = await requirePagePermission("consultant:view");
   const canCreate = user ? can(user, "consultant:create") : false;
-  const consultants = await listConsultants({
-    q: params.q,
-    currency,
-    archived: params.archived === "1",
-  });
+  const consultants = await consultantsLoad;
 
   const filtered = Boolean(params.q?.trim()) || Boolean(currency) || params.archived === "1";
 

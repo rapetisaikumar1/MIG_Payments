@@ -535,7 +535,16 @@ function FilePreviewButton({
           <ImageOff aria-hidden className="size-4 text-muted-foreground" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="" loading="lazy" className="size-full object-cover" onError={() => setBrokenSrc(src)} />
+          <img
+            src={src}
+            alt=""
+            width={40}
+            height={40}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover"
+            onError={() => setBrokenSrc(src)}
+          />
         )}
       </span>
       <span className="min-w-0">

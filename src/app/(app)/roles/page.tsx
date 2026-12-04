@@ -15,8 +15,10 @@ import { listRoles, type RoleView } from "@/lib/services/roles";
 export const metadata = { title: "Roles" };
 
 export default async function RolesPage() {
-  const actor = await requirePagePermission("role:view");
-  const roles = await listRoles(actor);
+  const check = requirePagePermission("role:view");
+  // The list loads alongside the session check and is returned only once it has passed.
+  const roles = await listRoles(check);
+  const actor = await check;
   const canManageRoles = can(actor, "role:manage");
   const canViewUsers = can(actor, "user:view");
   const custom = roles.filter((role) => !role.isSystem).length;

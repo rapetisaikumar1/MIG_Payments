@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Currency, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatDateOnly, monthRange, parseDateOnly, todayISO } from "@/lib/dates";
@@ -106,6 +107,12 @@ export const pendingVerificationWhere = {
   plan: { consultant: { archived: false } },
 } satisfies Prisma.InstalmentWhereInput;
 
+/**
+ * The sidebar badge (layout) and the overview page both show this count; cache() lets one
+ * page render run the query once. Outside a render it simply runs the query.
+ */
+export const countPendingVerification = cache(() => prisma.instalment.count({ where: pendingVerificationWhere }));
+
 export async function getOverview() {
   const today = todayISO();
   const month = today.slice(0, 7);
@@ -119,7 +126,7 @@ export async function getOverview() {
     }),
     // Same rows as the verification queue and the sidebar badge: instalments written off by
     // an early closure leave the queue, so they are not counted as waiting either.
-    prisma.instalment.count({ where: pendingVerificationWhere }),
+    countPendingVerification(),
   ]);
   const rows = instalments.map((row) => toReportRow(row, today));
   // Same rows as the This month list: instalments written off by an early closure
@@ -216,7 +223,9 @@ export async function listConsultants(filters: { q?: string; currency?: Currency
   });
 }
 
-export async function getConsultant(id: string) {
+// cache(): the consultant page's metadata and the page itself load the same consultant in
+// one render; this runs that query once. Outside a render it simply runs the query.
+export const getConsultant = cache(async function getConsultant(id: string) {
   const consultant = await prisma.consultant.findUnique({
     where: { id },
     include: {
@@ -241,7 +250,7 @@ export async function getConsultant(id: string) {
     receivedCents: keptReceipts.reduce((sum, plan) => sum + plan.receivedCents, 0),
     outstandingCents: live.reduce((sum, plan) => sum + plan.outstandingCents, 0),
   };
-}
+});
 
 export async function getPlan(id: string) {
   const plan = await prisma.paymentPlan.findUnique({

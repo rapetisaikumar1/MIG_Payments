@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { PlanEditor } from "@/components/plan-editor";
 import { getPlan } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { requirePageUser } from "@/lib/session";
+import { loadEarly, requirePageUser } from "@/lib/session";
 
 export const metadata = { title: "Edit schedule" };
 
@@ -16,10 +16,12 @@ export default async function EditPlanPage({
 }: {
   params: Promise<{ id: string; planId: string }>;
 }) {
+  const { id, planId } = await params;
+  // Loaded alongside the session check; used only once the check has passed.
+  const planLoad = loadEarly(getPlan(planId));
   const user = await requirePageUser();
   if (!can(user, "plan:edit")) redirect("/consultants");
-  const { id, planId } = await params;
-  const data = await getPlan(planId);
+  const data = await planLoad;
   if (!data || data.consultant.id !== id) notFound();
   return (
     <div>

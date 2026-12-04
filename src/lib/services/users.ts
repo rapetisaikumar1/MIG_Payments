@@ -10,7 +10,7 @@ import {
   SUPER_ADMIN_ROLE_KEY,
   type Action,
 } from "@/lib/permissions";
-import type { SessionUser } from "@/lib/session-user";
+import { loadAs, type ActorInput, type SessionUser } from "@/lib/session-user";
 import {
   adminPasswordResetSchema,
   passwordChangeSchema,
@@ -159,31 +159,37 @@ export function generateTemporaryPassword(): string {
 // Reads
 // ---------------------------------------------------------------------------
 
-export async function listUsers(actor: SessionUser, query: unknown = {}): Promise<UserView[]> {
-  assertCan(actor, "user:view");
-  const filters = userListQuerySchema.parse(query);
-  const where: Prisma.UserWhereInput = {};
-  const q = searchTerm(filters.q);
-  if (q) {
-    where.OR = [
-      { name: { contains: q, mode: "insensitive" } },
-      { email: { contains: q, mode: "insensitive" } },
-    ];
-  }
-  if (filters.roleId) where.roleId = filters.roleId;
-  if (filters.status === "active") where.active = true;
-  if (filters.status === "inactive") where.active = false;
-  const users = await prisma.user.findMany({
-    where,
-    orderBy: [{ active: "desc" }, { name: "asc" }],
-    select: userViewSelect,
+// Reads accept a page's pending session check as the actor (see loadAs), so the page's
+// query runs alongside the check instead of after it.
+
+export async function listUsers(actorInput: ActorInput, query: unknown = {}): Promise<UserView[]> {
+  // async: a bad query becomes a rejection that loadAs reports only after the permission check.
+  const [actor, users] = await loadAs(actorInput, "user:view", async () => {
+    const filters = userListQuerySchema.parse(query);
+    const where: Prisma.UserWhereInput = {};
+    const q = searchTerm(filters.q);
+    if (q) {
+      where.OR = [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+      ];
+    }
+    if (filters.roleId) where.roleId = filters.roleId;
+    if (filters.status === "active") where.active = true;
+    if (filters.status === "inactive") where.active = false;
+    return prisma.user.findMany({
+      where,
+      orderBy: [{ active: "desc" }, { name: "asc" }],
+      select: userViewSelect,
+    });
   });
   return users.map((user) => toUserView(actor, user));
 }
 
-export async function getUser(actor: SessionUser, id: string): Promise<UserView> {
-  assertCan(actor, "user:view");
-  const user = await prisma.user.findUnique({ where: { id }, select: userViewSelect });
+export async function getUser(actorInput: ActorInput, id: string): Promise<UserView> {
+  const [actor, user] = await loadAs(actorInput, "user:view", () =>
+    prisma.user.findUnique({ where: { id }, select: userViewSelect }),
+  );
   if (!user) throw new NotFoundError("User not found");
   return toUserView(actor, user);
 }
@@ -412,20 +418,33 @@ export type AuthenticatedUser = {
   mustChangePassword: boolean;
 };
 
-export async function authenticate(email: string, password: string): Promise<AuthenticatedUser | null> {
-  const user = await prisma.user.findUnique({
-    where: { email: email.toLowerCase().trim() },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      active: true,
-      passwordHash: true,
-      sessionVersion: true,
-      mustChangePassword: true,
-      role: { select: { name: true } },
-    },
-  });
+const loginAccountSelect = {
+  id: true,
+  email: true,
+  name: true,
+  active: true,
+  passwordHash: true,
+  sessionVersion: true,
+  mustChangePassword: true,
+  role: { select: { name: true } },
+} satisfies Prisma.UserSelect;
+
+type LoginAccount = Prisma.UserGetPayload<{ select: typeof loginAccountSelect }>;
+
+/**
+ * The account row a sign-in checks the password against (a read only). The login route
+ * starts it alongside the rate-limit reservation and passes it to authenticate().
+ */
+export function findLoginAccount(email: string): Promise<LoginAccount | null> {
+  return prisma.user.findUnique({ where: { email: email.toLowerCase().trim() }, select: loginAccountSelect });
+}
+
+export async function authenticate(
+  email: string,
+  password: string,
+  account: Promise<LoginAccount | null> = findLoginAccount(email),
+): Promise<AuthenticatedUser | null> {
+  const user = await account;
   if (!user || !user.active) {
     await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     return null;
@@ -442,14 +461,38 @@ export async function authenticate(email: string, password: string): Promise<Aut
   };
 }
 
+const CUID_BLOCK = 36 ** 4;
+const cuidFingerprint = randomInt(CUID_BLOCK).toString(36).padStart(4, "0");
+let cuidCounter = randomInt(CUID_BLOCK);
+const cuidBlock = (value: number) => value.toString(36).padStart(4, "0").slice(-4);
+
+/** An id in the format Prisma's cuid() default gives AuditLog rows ("c" + 24 base-36 chars). */
+function newCuid(): string {
+  cuidCounter = (cuidCounter + 1) % CUID_BLOCK;
+  const time = Date.now().toString(36).padStart(8, "0").slice(-8);
+  return `c${time}${cuidBlock(cuidCounter)}${cuidFingerprint}${cuidBlock(randomInt(CUID_BLOCK))}${cuidBlock(randomInt(CUID_BLOCK))}`;
+}
+
+/**
+ * Stamps lastLoginAt and writes the LOGIN audit entry (the same row writeAudit would) in one
+ * statement: still all-or-nothing, but one database round trip instead of the four an
+ * interactive transaction takes (BEGIN, UPDATE, INSERT, COMMIT). Timestamps are UTC in
+ * "timestamp without time zone" columns, as Prisma writes them; updatedAt is set as
+ * Prisma's @updatedAt would.
+ */
 export async function recordLogin(user: AuthenticatedUser): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-    await writeAudit(
-      { actor: user, action: "LOGIN", entityType: "User", entityId: user.id, summary: `${user.email} signed in` },
-      tx,
-    );
-  });
+  const written = await prisma.$executeRaw`
+    WITH stamped AS (
+      UPDATE "User"
+      SET "lastLoginAt" = (now() AT TIME ZONE 'UTC'), "updatedAt" = (now() AT TIME ZONE 'UTC')
+      WHERE "id" = ${user.id}
+      RETURNING "id"
+    )
+    INSERT INTO "AuditLog" ("id", "actorId", "actorEmail", "actorName", "action", "entityType", "entityId", "summary", "createdAt")
+    SELECT ${newCuid()}, "id", ${user.email}, ${user.name}, 'LOGIN', 'User', "id", ${`${user.email} signed in`}, (now() AT TIME ZONE 'UTC')
+    FROM stamped`;
+  // Same outcome as the update of a missing row before: the sign-in fails.
+  if (written !== 1) throw new NotFoundError("User not found");
 }
 
 /** Logout: bumping sessionVersion revokes this token (and any copy of it) server-side. */

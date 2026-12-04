@@ -11,7 +11,7 @@ import {
   SYSTEM_ROLE_KEYS,
   type Action,
 } from "@/lib/permissions";
-import type { SessionUser } from "@/lib/session-user";
+import { loadAs, type ActorInput, type SessionUser } from "@/lib/session-user";
 import { roleCreateSchema, roleUpdateSchema } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -132,23 +132,26 @@ function auditShape(role: { name: string; description: string; permissions: read
 // Reads
 // ---------------------------------------------------------------------------
 
-export async function listRoles(actor: SessionUser): Promise<RoleView[]> {
-  assertCan(actor, "role:view");
-  const roles = await prisma.role.findMany({ select: roleSelect });
+// Reads accept a page's pending session check as the actor (see loadAs), so the page's
+// query runs alongside the check instead of after it.
+
+export async function listRoles(actorInput: ActorInput): Promise<RoleView[]> {
+  const [actor, roles] = await loadAs(actorInput, "role:view", () => prisma.role.findMany({ select: roleSelect }));
   return sortRoles(roles).map((role) => toRoleView(actor, role));
 }
 
-export async function getRole(actor: SessionUser, id: string): Promise<RoleView> {
-  assertCan(actor, "role:view");
-  return toRoleView(actor, await loadRole(id));
+export async function getRole(actorInput: ActorInput, id: string): Promise<RoleView> {
+  const [actor, role] = await loadAs(actorInput, "role:view", () => loadRole(id));
+  return toRoleView(actor, role);
 }
 
 /** Roles the actor may give to a user (for the user create/edit form). Needs user:manage. */
-export async function listAssignableRoles(actor: SessionUser): Promise<AssignableRole[]> {
-  assertCan(actor, "user:manage");
-  const roles = await prisma.role.findMany({
-    select: { id: true, key: true, name: true, description: true, permissions: true, isSystem: true },
-  });
+export async function listAssignableRoles(actorInput: ActorInput): Promise<AssignableRole[]> {
+  const [actor, roles] = await loadAs(actorInput, "user:manage", () =>
+    prisma.role.findMany({
+      select: { id: true, key: true, name: true, description: true, permissions: true, isSystem: true },
+    }),
+  );
   return sortRoles(roles)
     .filter((role) => canAssignRole(actor, role))
     .map((role) => ({

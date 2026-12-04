@@ -13,13 +13,15 @@ import { StatusBadge } from "@/components/status-badge";
 import { formatDisplayDate, formatMonthLabel } from "@/lib/dates";
 import { getOverview } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 
 export const metadata = { title: "Overview" };
 
 export default async function OverviewPage() {
+  // Loaded alongside the session check; used only once the check has passed.
+  const overviewLoad = loadEarly(getOverview());
   const user = await requirePagePermission("dashboard:view");
-  const overview = await getOverview();
+  const overview = await overviewLoad;
   const monthLabel = formatMonthLabel(overview.month);
 
   return (

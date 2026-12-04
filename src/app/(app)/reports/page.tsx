@@ -11,7 +11,7 @@ import { STATUS_LABELS } from "@/lib/instalment-status";
 import { filtersFromSearch, filtersToQuery } from "@/lib/report-filters";
 import { runReport, type ReportFilters } from "@/lib/queries";
 import { can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { firstParam } from "@/lib/search-params";
 import { ReportPeriodBar } from "./report-period-bar";
 import { ReportSummary } from "./report-summary";
@@ -53,8 +53,6 @@ export default async function ReportsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const user = await requirePagePermission("report:view");
-  const canExport = can(user, "report:export");
   const raw = await searchParams;
   const params = new URLSearchParams();
   // A repeated key keeps its first value, as URLSearchParams.get does in the CSV export.
@@ -63,7 +61,11 @@ export default async function ReportsPage({
     if (first !== undefined) params.set(key, first);
   }
   const filters = filtersFromSearch(params);
-  const report = await runReport(filters);
+  // Loaded alongside the session check; used only once the check has passed.
+  const reportLoad = loadEarly(runReport(filters));
+  const user = await requirePagePermission("report:view");
+  const canExport = can(user, "report:export");
+  const report = await reportLoad;
   const query = filtersToQuery(filters);
   const view = VIEWS.find((item) => item.id === filters.view) ?? VIEWS[0];
   const isMissed = filters.view === "missed";

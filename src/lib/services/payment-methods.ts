@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertCan } from "@/lib/permissions";
-import type { SessionUser } from "@/lib/session-user";
+import { loadAs, type ActorInput, type SessionUser } from "@/lib/session-user";
 import { paymentMethodCreateSchema, paymentMethodMoveSchema, paymentMethodUpdateSchema } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
@@ -45,17 +45,6 @@ function toView(row: MethodRow, usageCount: number): PaymentMethodView {
 
 function auditShape(row: MethodRow) {
   return { name: row.name, active: row.active, sortOrder: row.sortOrder };
-}
-
-/** Number of instalments saved with each of these method names (one grouped query). */
-async function usageByName(names: readonly string[], db: Db = prisma): Promise<Map<string, number>> {
-  if (!names.length) return new Map();
-  const groups = await db.instalment.groupBy({
-    by: ["method"],
-    where: { method: { in: [...names] } },
-    _count: { _all: true },
-  });
-  return new Map(groups.map((group) => [group.method ?? "", group._count._all]));
 }
 
 async function usageOf(name: string, db: Db = prisma): Promise<number> {
@@ -115,10 +104,16 @@ export async function listActivePaymentMethodNames(): Promise<string[]> {
 }
 
 /** Every method (active or not) in display order, with how many payments use each. */
-export async function listPaymentMethods(actor: SessionUser): Promise<PaymentMethodView[]> {
-  assertCan(actor, "payment_method:manage");
-  const rows = await prisma.paymentMethod.findMany({ select: methodSelect, orderBy: methodOrder });
-  const usage = await usageByName(rows.map((row) => row.name));
+export async function listPaymentMethods(actor: ActorInput): Promise<PaymentMethodView[]> {
+  // Both queries at once (one round trip): usage is counted for every stored method, and
+  // only the names in the list are looked up below.
+  const [, [rows, groups]] = await loadAs(actor, "payment_method:manage", () =>
+    Promise.all([
+      prisma.paymentMethod.findMany({ select: methodSelect, orderBy: methodOrder }),
+      prisma.instalment.groupBy({ by: ["method"], where: { method: { not: null } }, _count: { _all: true } }),
+    ]),
+  );
+  const usage = new Map(groups.map((group) => [group.method ?? "", group._count._all]));
   return rows.map((row) => toView(row, usage.get(row.name) ?? 0));
 }
 

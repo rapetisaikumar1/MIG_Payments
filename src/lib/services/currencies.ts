@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertCan } from "@/lib/permissions";
-import type { SessionUser } from "@/lib/session-user";
+import { loadAs, type ActorInput, type SessionUser } from "@/lib/session-user";
 import { paymentCurrencyCreateSchema, paymentCurrencyUpdateSchema } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
@@ -85,15 +85,16 @@ export async function listActiveCurrencies(): Promise<CurrencyOption[]> {
 }
 
 /** Every currency (active or not) in display order, with how many entries use each. */
-export async function listCurrencies(actor: SessionUser): Promise<CurrencyView[]> {
-  assertCan(actor, "currency:manage");
-  const rows = await prisma.paymentCurrency.findMany({ select: currencySelect, orderBy: currencyOrder });
+export async function listCurrencies(actor: ActorInput): Promise<CurrencyView[]> {
+  // Both queries at once (one round trip): usage is counted for every code, and only the
+  // codes in the list are looked up below.
+  const [, [rows, groups]] = await loadAs(actor, "currency:manage", () =>
+    Promise.all([
+      prisma.paymentCurrency.findMany({ select: currencySelect, orderBy: currencyOrder }),
+      prisma.actualPayment.groupBy({ by: ["currency"], _count: { _all: true } }),
+    ]),
+  );
   if (!rows.length) return [];
-  const groups = await prisma.actualPayment.groupBy({
-    by: ["currency"],
-    where: { currency: { in: rows.map((row) => row.code) } },
-    _count: { _all: true },
-  });
   const usage = new Map(groups.map((group) => [group.currency, group._count._all]));
   return rows.map((row) => toView(row, usage.get(row.code) ?? 0));
 }

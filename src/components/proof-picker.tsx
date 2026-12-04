@@ -174,7 +174,7 @@ export function ProofPicker({
                 <FileText aria-hidden />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={items[0].src} alt="" className="size-4 rounded-sm border border-border object-cover" />
+                <img src={items[0].src} alt="" width={16} height={16} loading="lazy" decoding="async" className="size-4 rounded-sm border border-border object-cover" />
               )}
               {items.length}
             </PopoverTrigger>
@@ -274,7 +274,7 @@ function ProofChip({
           <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="" className="size-5 shrink-0 rounded-sm border border-border object-cover" />
+          <img src={src} alt="" width={20} height={20} loading="lazy" decoding="async" className="size-5 shrink-0 rounded-sm border border-border object-cover" />
         )}
         <span className="truncate text-foreground">{title}</span>
       </button>
@@ -326,7 +326,7 @@ function ProofThumb({
           </span>
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt={title} className="h-full w-full object-cover" />
+          <img src={src} alt={title} width={56} height={56} loading="lazy" decoding="async" className="h-full w-full object-cover" />
         )}
       </button>
       {pending && onRemove ? (
@@ -367,7 +367,15 @@ export function ProofGallery({ proofs }: { proofs: ExistingProof[] }) {
               </span>
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/api/proofs/${proof.id}`} alt={proof.originalName} className="h-full w-full object-cover" />
+              <img
+                src={`/api/proofs/${proof.id}`}
+                alt={proof.originalName}
+                width={32}
+                height={32}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
             )}
           </button>
         ))}

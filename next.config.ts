@@ -56,14 +56,23 @@ function securityHeaders() {
   return headers;
 }
 
+// Every /api path except exactly /api/proofs/{id}.
+const PROOF_EXCLUDED_API_SOURCE = "/api/:path((?!proofs/[^/]+$).*)?";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   serverExternalPackages: ["@googleapis/sheets", "@googleapis/drive", "exceljs", "bcryptjs"],
+  // The only next/image sources are the two 1-2 KB logo PNGs. Served as-is they are plain
+  // immutable /_next/static files that Hostinger's CDN caches; through the optimizer they are
+  // /_next/image requests the CDN passes to the server (first hit after a deploy took ~1.3 s).
+  images: { unoptimized: true },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders() },
       // API responses hold account and payment data: never store them in a browser or proxy cache.
-      { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
+      // Except GET /api/proofs/{id}: config headers override route headers, and that route sets
+      // its own (private, per-browser caching of the immutable file; no-store on errors).
+      { source: PROOF_EXCLUDED_API_SOURCE, headers: [{ key: "Cache-Control", value: "no-store" }] },
     ];
   },
 };

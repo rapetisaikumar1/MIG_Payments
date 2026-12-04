@@ -1,6 +1,6 @@
 import { json, handleError } from "@/lib/http";
-import { authenticate, recordLogin } from "@/lib/services/users";
-import { createSession } from "@/lib/session";
+import { authenticate, findLoginAccount, recordLogin } from "@/lib/services/users";
+import { createSession, loadEarly } from "@/lib/session";
 import {
   clientAddress,
   loginLimits,
@@ -22,6 +22,10 @@ export async function POST(request: Request) {
     // The attempt is counted before the password is checked, so parallel requests cannot
     // slip past the limit. A locked-out sign-in is refused whatever the password was.
     const limits = loginLimits(email, clientAddress(request));
+    // The account lookup (a read) runs alongside the reservation to save a round trip; the
+    // password is still checked only once the attempt has been counted, and not at all when
+    // the limit is hit.
+    const account = loadEarly(findLoginAccount(email));
     try {
       await reserveLoginAttempt(limits);
     } catch (error) {
@@ -31,7 +35,7 @@ export async function POST(request: Request) {
       throw error;
     }
     // Missing and inactive accounts get the same answer as a wrong password.
-    const user = await authenticate(email, password);
+    const user = await authenticate(email, password, account);
     if (!user) throw new ValidationError("Email or password is incorrect");
     await Promise.all([releaseLoginAttempt(limits), recordLogin(user)]);
     await createSession(user);

@@ -73,15 +73,23 @@ export async function reserveLoginAttempt(limits: readonly LoginLimit[]): Promis
   }
 }
 
-/** After a successful sign-in: forget the account's failures and do not count this attempt. */
+/**
+ * After a successful sign-in: forget the account's failures and do not count this attempt.
+ * One statement (atomic, one round trip; a transaction of three would take five): the
+ * cleared keys are deleted, and each uncounted key drops by one, its row deleted at 1.
+ * The parts touch disjoint rows (different keys, count <= 1 vs > 1).
+ */
 export async function releaseLoginAttempt(limits: readonly LoginLimit[]): Promise<void> {
   const clear = limits.filter((limit) => limit.clearOnSuccess).map((limit) => limit.key);
   const uncount = limits.filter((limit) => !limit.clearOnSuccess).map((limit) => limit.key);
-  await prisma.$transaction([
-    prisma.loginAttempt.deleteMany({ where: { key: { in: clear } } }),
-    prisma.loginAttempt.deleteMany({ where: { key: { in: uncount }, count: { lte: 1 } } }),
-    prisma.loginAttempt.updateMany({ where: { key: { in: uncount }, count: { gt: 1 } }, data: { count: { decrement: 1 } } }),
-  ]);
+  await prisma.$executeRaw`
+    WITH cleared AS (
+      DELETE FROM "LoginAttempt" WHERE "key" = ANY(${clear}::text[])
+    ), emptied AS (
+      DELETE FROM "LoginAttempt" WHERE "key" = ANY(${uncount}::text[]) AND "count" <= 1
+    )
+    UPDATE "LoginAttempt" SET "count" = "count" - 1
+    WHERE "key" = ANY(${uncount}::text[]) AND "count" > 1`;
 }
 
 export async function assertLoginAllowed(key: string): Promise<void> {

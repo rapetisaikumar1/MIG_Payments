@@ -15,13 +15,13 @@ import { formatDateTime, formatRelative } from "@/components/users/format";
 import { NotFoundError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { getSession, requirePagePermission, type SessionUser } from "@/lib/session";
+import { getSession, loadEarly, requirePagePermission, type SessionUser } from "@/lib/session";
 import { getUser, type UserView } from "@/lib/services/users";
 import { listAssignableRoles } from "@/lib/services/roles";
 
 const ACTIVITY_LIMIT = 25;
 
-async function loadUser(actor: SessionUser, id: string): Promise<UserView> {
+async function loadUser(actor: Promise<SessionUser>, id: string): Promise<UserView> {
   try {
     return await getUser(actor, id);
   } catch (error) {
@@ -31,33 +31,38 @@ async function loadUser(actor: SessionUser, id: string): Promise<UserView> {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  // Started alongside the session check; used only once the check has passed.
+  const userLoad = loadEarly(prisma.user.findUnique({ where: { id }, select: { name: true } }));
   const actor = await getSession();
   if (!actor || actor.mustChangePassword || !can(actor, "user:view")) return { title: "User" };
-  const { id } = await params;
-  const user = await prisma.user.findUnique({ where: { id }, select: { name: true } });
+  const user = await userLoad;
   return { title: user?.name ?? "User" };
 }
 
 export default async function UserDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const actor = await requirePagePermission("user:view");
   const { id } = await params;
-  const user = await loadUser(actor, id);
+  // Everything loads alongside the session check and is used only once it has passed. The
+  // role list and the two audit lists are shown only to viewers allowed to see them (checked
+  // below), and only for a user that exists (whose id is the one asked for).
+  const check = requirePagePermission("user:view");
+  const rolesLoad = loadEarly(listAssignableRoles(check));
+  const auditLoad = loadEarly(
+    Promise.all([
+      prisma.auditLog.findMany({ where: { actorId: id }, orderBy: { createdAt: "desc" }, take: ACTIVITY_LIMIT }),
+      prisma.auditLog.findMany({
+        where: { entityType: "User", entityId: id },
+        orderBy: { createdAt: "desc" },
+        take: ACTIVITY_LIMIT,
+      }),
+    ]),
+  );
+  const user = await loadUser(check, id);
+  const actor = await check;
   const canAudit = can(actor, "audit:view");
   const canManage = can(actor, "user:manage");
-
-  const [assignableRoles, activity, changes] = await Promise.all([
-    canManage && user.canManage ? listAssignableRoles(actor) : Promise.resolve([]),
-    canAudit
-      ? prisma.auditLog.findMany({ where: { actorId: user.id }, orderBy: { createdAt: "desc" }, take: ACTIVITY_LIMIT })
-      : Promise.resolve([]),
-    canAudit
-      ? prisma.auditLog.findMany({
-          where: { entityType: "User", entityId: user.id },
-          orderBy: { createdAt: "desc" },
-          take: ACTIVITY_LIMIT,
-        })
-      : Promise.resolve([]),
-  ]);
+  const assignableRoles = canManage && user.canManage ? await rolesLoad : [];
+  const [activity, changes] = canAudit ? await auditLoad : [[], []];
 
   const firstName = user.name.split(" ")[0];
   const roleHref = can(actor, "role:view") ? `/roles/${user.role.id}` : undefined;

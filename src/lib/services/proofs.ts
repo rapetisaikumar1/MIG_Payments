@@ -2,6 +2,7 @@ import type { PaymentProof, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertCan, can } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/session";
+import { loadAs, type ActorInput } from "@/lib/session-user";
 import { writeAudit } from "@/lib/audit";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { afterWrite, uploadProofToDrive } from "@/lib/google/sync";
@@ -378,11 +379,14 @@ export async function removeProof(actor: SessionUser, proofId: string) {
  * a short-lived URL instead so the response stays under the serverless body limit.
  */
 export async function readProof(
-  actor: SessionUser,
+  actor: ActorInput,
   proofId: string,
 ): Promise<{ proof: PaymentProof; bytes: Buffer; url?: undefined } | { proof: PaymentProof; url: string; bytes?: undefined }> {
-  assertCan(actor, "consultant:view");
-  const proof = await prisma.paymentProof.findUnique({ where: { id: proofId } });
+  // Given the route's pending session check, the row lookup runs alongside it and is used
+  // only once the check (401/403) has passed; see loadAs.
+  const [, proof] = await loadAs(actor, "consultant:view", () =>
+    prisma.paymentProof.findUnique({ where: { id: proofId } }),
+  );
   if (!proof) throw new NotFoundError("Screenshot not found");
   const storage = getProofStorage();
   if (proof.sizeBytes > PROOF_INLINE_MAX_BYTES && storage.createDownloadUrl) {

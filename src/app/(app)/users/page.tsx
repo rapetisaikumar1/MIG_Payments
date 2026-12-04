@@ -12,7 +12,7 @@ import { AddUserButton, UserActionsProvider, UserRowActions } from "@/components
 import { MustChangePasswordBadge, RoleBadge, UserStatusBadge } from "@/components/users/user-badges";
 import { formatDate, formatDateTime, formatRelative, initialsFor } from "@/components/users/format";
 import { can } from "@/lib/permissions";
-import { requirePagePermission } from "@/lib/session";
+import { loadEarly, requirePagePermission } from "@/lib/session";
 import { listUsers, type UserView } from "@/lib/services/users";
 import { listAssignableRoles } from "@/lib/services/roles";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
@@ -25,21 +25,24 @@ const STATUSES = ["all", "active", "inactive"] as const;
 type Status = (typeof STATUSES)[number];
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const actor = await requirePagePermission("user:view");
   const params = firstParams(await searchParams, ["q", "roleId", "status"] as const);
   const q = params.q?.trim().slice(0, 160) ?? "";
   const status: Status = STATUSES.includes(params.status as Status) ? (params.status as Status) : "all";
   const roleId = params.roleId?.trim().slice(0, 64) ?? "";
+  const filtered = Boolean(q || roleId || status !== "all");
+  // The lists load alongside the session check and are returned only once it has passed.
+  // The role list is loaded for everyone but used only by users who may manage users.
+  const check = requirePagePermission("user:view");
+  const rolesLoad = loadEarly(listAssignableRoles(check));
+  const [everyone, filteredUsers] = await Promise.all([
+    listUsers(check, { status: "all" }),
+    // Unfiltered, the list is everyone (same query and order), so don't load it twice.
+    filtered ? listUsers(check, { q: q || undefined, roleId: roleId || undefined, status }) : null,
+  ]);
+  const actor = await check;
   const canManage = can(actor, "user:manage");
   const canViewRoles = can(actor, "role:view");
-
-  const filtered = Boolean(q || roleId || status !== "all");
-  const [everyone, filteredUsers, assignableRoles] = await Promise.all([
-    listUsers(actor, { status: "all" }),
-    // Unfiltered, the list is everyone (same query and order), so don't load it twice.
-    filtered ? listUsers(actor, { q: q || undefined, roleId: roleId || undefined, status }) : null,
-    canManage ? listAssignableRoles(actor) : Promise.resolve([]),
-  ]);
+  const assignableRoles = canManage ? await rolesLoad : [];
   const users = filteredUsers ?? everyone;
 
   const active = everyone.filter((user) => user.active).length;

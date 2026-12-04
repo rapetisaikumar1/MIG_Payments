@@ -26,26 +26,26 @@ import { listActiveCurrencies } from "@/lib/services/currencies";
 import { listActivePaymentMethodNames } from "@/lib/services/payment-methods";
 import type { InstalmentView } from "@/lib/serialize";
 import { can } from "@/lib/permissions";
-import { getSession, requirePagePermission } from "@/lib/session";
+import { getSession, loadEarly, requirePagePermission } from "@/lib/session";
 import { cn } from "cn";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   // Metadata renders even when the page redirects, so it needs its own permission check.
+  const { id } = await params;
+  // Same cached load as the page below, started alongside the session check.
+  const consultantLoad = loadEarly(getConsultant(id));
   const actor = await getSession();
   if (!actor || actor.mustChangePassword || !can(actor, "consultant:view")) return { title: "Consultant" };
-  const { id } = await params;
-  const consultant = await getConsultant(id);
+  const consultant = await consultantLoad;
   return { title: consultant?.name ?? "Consultant" };
 }
 
 export default async function ConsultantPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requirePagePermission("consultant:view");
   const { id } = await params;
-  const [consultant, methods, currencies] = await Promise.all([
-    getConsultant(id),
-    listActivePaymentMethodNames(),
-    listActiveCurrencies(),
-  ]);
+  // Loaded alongside the session check; used only once the check has passed.
+  const pageLoad = loadEarly(Promise.all([getConsultant(id), listActivePaymentMethodNames(), listActiveCurrencies()]));
+  const user = await requirePagePermission("consultant:view");
+  const [consultant, methods, currencies] = await pageLoad;
   if (!consultant) notFound();
   const canEdit = user ? can(user, "consultant:edit") : false;
   const canPlan = user ? can(user, "plan:create") : false;

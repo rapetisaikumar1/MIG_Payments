@@ -11,8 +11,8 @@ import { cn } from "cn";
 export const metadata = { title: "Currencies" };
 
 export default async function CurrenciesPage() {
-  const actor = await requirePagePermission("currency:manage");
-  const currencies = await listCurrencies(actor);
+  // The list loads alongside the session check and is returned only once it has passed.
+  const currencies = await listCurrencies(requirePagePermission("currency:manage"));
   const active = currencies.filter((currency) => currency.active).length;
   const off = currencies.length - active;
 

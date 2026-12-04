@@ -15,8 +15,8 @@ import { cn } from "cn";
 export const metadata = { title: "Payment methods" };
 
 export default async function PaymentMethodsPage() {
-  const actor = await requirePagePermission("payment_method:manage");
-  const methods = await listPaymentMethods(actor);
+  // The list loads alongside the session check and is returned only once it has passed.
+  const methods = await listPaymentMethods(requirePagePermission("payment_method:manage"));
   const active = methods.filter((method) => method.active).length;
   const last = methods.length - 1;
 
