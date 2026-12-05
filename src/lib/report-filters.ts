@@ -1,4 +1,3 @@
-import type { Currency } from "@prisma/client";
 import { currentMonthISO, isDateOnly, monthRange } from "@/lib/dates";
 import type { InstalmentStatus } from "@/lib/instalment-status";
 import type { ReportFilters } from "@/lib/queries";
@@ -21,7 +20,7 @@ export function filtersFromSearch(params: URLSearchParams): ReportFilters {
     from: isDateOnly(fromRaw) ? fromRaw : undefined,
     to: isDateOnly(toRaw) ? toRaw : undefined,
     status: isStatus(status) ? status : "",
-    currency: currency === "USD" || currency === "CAD" ? (currency as Currency) : "",
+    currency: /^[A-Z]{3}$/.test(currency) ? currency : "",
     q: params.get("q") ?? "",
   };
 }

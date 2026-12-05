@@ -1,6 +1,5 @@
 import Link from "next/link";
 import Form from "next/form";
-import type { Currency } from "@prisma/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -18,6 +17,7 @@ import { formatDisplayDate } from "@/lib/dates";
 import { listVerificationQueue, type ReportRow } from "@/lib/queries";
 import { allowManagerSelfVerification, can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
+import { currencyOptions, listActiveCurrencies } from "@/lib/services/currencies";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
@@ -29,13 +29,14 @@ export default async function VerificationPage({
   searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
   const params = firstParams(await searchParams, ["status", "currency", "q"] as const);
-  const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
+  const currency = params.currency && /^[A-Z]{3}$/.test(params.currency) ? params.currency : "";
   const status =
     params.status === "CONFIRMED" || params.status === "REJECTED" || params.status === "ALL" ? params.status : "PENDING";
   // Loaded alongside the session check; used only once the check has passed.
   const queueLoad = loadEarly(listVerificationQueue({ status, currency, q: params.q }));
+  const currenciesLoad = loadEarly(listActiveCurrencies());
   const user = await requirePagePermission("payment:verify");
-  const queue = await queueLoad;
+  const [queue, currencies] = await Promise.all([queueLoad, currenciesLoad]);
   const selfCheck = !allowManagerSelfVerification();
 
   // One line per payment once the list itself is at least 62rem wide (a container query, so the
@@ -87,9 +88,12 @@ export default async function VerificationPage({
               <option value="ALL">All reviewed states</option>
             </NativeSelect>
             <NativeSelect name="currency" defaultValue={currency} aria-label="Currency" selectClassName="w-full">
-              <option value="">USD and CAD</option>
-              <option value="USD">USD</option>
-              <option value="CAD">CAD</option>
+              <option value="">All currencies</option>
+              {currencyOptions(currencies, currency).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
             </NativeSelect>
             <Button type="submit" variant="outline">
               Filter

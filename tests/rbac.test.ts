@@ -167,7 +167,12 @@ describe("server-side RBAC", () => {
       new Request("http://localhost/api/instalments/" + plan.instalments[0].id, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ amountReceived: "25.00", dateReceived: "2020-04-01", method: "Cheque" }),
+        body: JSON.stringify({
+          amountReceived: "25.00",
+          dateReceived: "2020-04-01",
+          method: "Cheque",
+          actualPayments: [{ method: "Cheque", currency: "CAD", amount: "25.00" }],
+        }),
       }),
       { params: Promise.resolve({ id: plan.instalments[0].id }) },
     );

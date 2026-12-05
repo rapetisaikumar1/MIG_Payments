@@ -188,3 +188,12 @@ export async function updateCurrency(actor: SessionUser, id: string, input: unkn
     throw error;
   }
 }
+
+/**
+ * Codes for a currency filter dropdown: the active currencies in their configured order, plus the
+ * currently selected code if it has since been turned off (so the selection still shows).
+ */
+export function currencyOptions(currencies: readonly CurrencyOption[], selected?: string | null): string[] {
+  const codes = currencies.map((currency) => currency.code);
+  return selected && !codes.includes(selected) ? [...codes, selected] : codes;
+}

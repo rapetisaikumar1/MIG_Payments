@@ -29,14 +29,25 @@ function paymentSnapshot(row: {
   };
 }
 
-export async function recordPayment(actor: SessionUser, instalmentId: string, input: unknown) {
-  assertCan(actor, "payment:record");
-  const data = paymentSchema.parse(input);
-  const instalment = await prisma.instalment.findUnique({
-    where: { id: instalmentId },
-    include: { plan: { include: { consultant: true } } },
-  });
-  if (!instalment) throw new NotFoundError("Instalment not found");
+type PaymentInput = ReturnType<typeof paymentSchema.parse>;
+
+type PaymentTarget = {
+  amountDueCents: number;
+  amountReceivedCents: number;
+  dateReceived: Date | null;
+  method: string | null;
+  reference: string | null;
+  notes: string | null;
+  plan: { status: string; consultant: { archived: boolean } };
+};
+
+/**
+ * Checks a payment save against the instalment and works out the values it would store,
+ * without writing anything: the plan and consultant must be open, the amount in range, a date
+ * given for any amount above zero, and the account blank, unchanged or in the Accounts list.
+ * Throws the same ValidationError recordPayment would.
+ */
+export async function resolvePaymentInput(instalment: PaymentTarget, data: PaymentInput) {
   if (instalment.plan.status === "CANCELLED") {
     throw new ValidationError("This plan is cancelled. Reopen it before recording a payment.");
   }
@@ -74,9 +85,6 @@ export async function recordPayment(actor: SessionUser, instalmentId: string, in
   if (dateReceived && !isDateOnly(dateReceived)) {
     throw new ValidationError("Enter a valid date received");
   }
-  if (amount === 0) {
-    dateReceived = dateReceived && data.markPaid ? dateReceived : dateReceived;
-  }
 
   // Blank, the account already stored on this payment (even if since turned off, renamed or
   // deleted), or an active account from the Accounts list (stored with its canonical spelling).
@@ -84,6 +92,19 @@ export async function recordPayment(actor: SessionUser, instalmentId: string, in
     data.method === undefined ? instalment.method : await resolvePaymentMethod(data.method, instalment.method);
   const reference = data.reference === undefined ? instalment.reference : data.reference?.trim() || null;
   const notes = data.notes === undefined ? instalment.notes : data.notes?.trim() || null;
+
+  return { amount, dateReceived, method, reference, notes };
+}
+
+export async function recordPayment(actor: SessionUser, instalmentId: string, input: unknown) {
+  assertCan(actor, "payment:record");
+  const data = paymentSchema.parse(input);
+  const instalment = await prisma.instalment.findUnique({
+    where: { id: instalmentId },
+    include: { plan: { include: { consultant: true } } },
+  });
+  if (!instalment) throw new NotFoundError("Instalment not found");
+  const { amount, dateReceived, method, reference, notes } = await resolvePaymentInput(instalment, data);
 
   const before = paymentSnapshot(instalment);
   const nextDate = dateReceived;

@@ -225,3 +225,10 @@ export const actualPaymentsSchema = z.object({
     )
     .max(MAX_ACTUAL_PAYMENTS, `An instalment can have at most ${MAX_ACTUAL_PAYMENTS} actual payments`),
 });
+
+// The payment form's save (PATCH /api/instalments/:id): the payment fields, plus optionally the
+// instalment's whole list of actual payment entries (same shape as the entries-only PUT) so a
+// payment and its entries are saved together. Left out, the stored entries are kept.
+export const paymentFormSchema = paymentSchema.extend({
+  actualPayments: actualPaymentsSchema.shape.entries.optional(),
+});

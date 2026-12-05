@@ -22,11 +22,11 @@ export function ReportSummary({
 }: {
   view: ReportFilters["view"];
   totals: ReportTotals;
-  currency: Currency | "";
+  currency: string;
   className?: string;
 }): React.JSX.Element | null {
   const shown = currency
-    ? [currency]
+    ? ORDER.filter((code) => code === currency)
     : ORDER.filter((code) => totals[code].count > 0);
   if (!shown.some((code) => totals[code].count > 0)) return null;
 

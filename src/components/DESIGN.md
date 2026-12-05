@@ -215,7 +215,7 @@ Long policy explanations belong in a `description`/help text, not an alert.
 
 ### Empty, loading, error
 - `EmptyState` — small centred text, no illustration. `bare` inside tables/containers; standalone gets a hairline box (icon prop shows a 16px glyph only standalone).
-- `Skeleton` for custom loaders; `(app)/loading.tsx` mirrors header → strip → toolbar → table.
+- `Skeleton` for custom loaders. There is deliberately no `(app)/loading.tsx`: with Next 15.5 a route-level loading boundary made same-page navigations that only change the query (Reports tabs/periods, This month's month arrows, Audit's switch) get cancelled. The top `NavigationProgress` bar is the navigation feedback.
 - `notFound()` from a signed-in page renders `(app)/not-found.tsx` inside the shell (sidebar stays); unknown URLs use the bare `app/not-found.tsx`.
 
 ### Shell (`app-shell.tsx`)

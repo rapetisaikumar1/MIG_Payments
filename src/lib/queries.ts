@@ -196,12 +196,21 @@ function consultantStatus(archived: boolean, planStatuses: string[], missedCount
   return "NO_PLANS";
 }
 
-export async function listConsultants(filters: { q?: string; currency?: Currency | ""; archived?: boolean }) {
+/**
+ * A currency filter on contract currency (USD/CAD). The filter dropdowns list every configured
+ * currency; a code that isn't a contract currency (e.g. INR) matches nothing.
+ */
+function contractCurrencyFilter(code: string | undefined): Prisma.EnumCurrencyFilter | Currency | undefined {
+  if (!code) return undefined;
+  return code === "USD" || code === "CAD" ? code : { in: [] };
+}
+
+export async function listConsultants(filters: { q?: string; currency?: string; archived?: boolean }) {
   const q = searchTerm(filters.q);
   const consultants = await prisma.consultant.findMany({
     where: {
       archived: filters.archived ? undefined : false,
-      currency: filters.currency ? filters.currency : undefined,
+      currency: contractCurrencyFilter(filters.currency),
       OR: q
         ? [
             { name: { contains: q, mode: "insensitive" } },
@@ -339,7 +348,8 @@ export type ReportFilters = {
   to?: string;
   basis: "received" | "due";
   status?: InstalmentStatus | "";
-  currency?: Currency | "";
+  /** A configured currency code; only USD/CAD can match (see contractCurrencyFilter). */
+  currency?: string;
   q?: string;
 };
 
@@ -365,7 +375,7 @@ export async function runReport(filters: ReportFilters) {
       status: filters.view === "closed" ? "CLOSED_EARLY" : { not: "CANCELLED" },
       consultant: {
         archived: false,
-        currency: filters.currency ? filters.currency : undefined,
+        currency: contractCurrencyFilter(filters.currency),
         OR: q
           ? [
               { name: { contains: q, mode: "insensitive" } },
@@ -562,7 +572,7 @@ export function csvCell(value: string) {
   return value;
 }
 
-export async function listVerificationQueue(filters: { status?: string; currency?: Currency | ""; q?: string }) {
+export async function listVerificationQueue(filters: { status?: string; currency?: string; q?: string }) {
   const today = todayISO();
   const status =
     filters.status === "CONFIRMED" || filters.status === "REJECTED" || filters.status === "ALL"
@@ -578,7 +588,7 @@ export async function listVerificationQueue(filters: { status?: string; currency
         plan: {
           consultant: {
             archived: false,
-            currency: filters.currency ? filters.currency : undefined,
+            currency: contractCurrencyFilter(filters.currency),
             OR: q
               ? [
                   { name: { contains: q, mode: "insensitive" } },

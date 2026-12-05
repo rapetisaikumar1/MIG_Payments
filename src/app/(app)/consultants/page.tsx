@@ -1,6 +1,5 @@
 import Link from "next/link";
 import Form from "next/form";
-import type { Currency } from "@prisma/client";
 import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -14,6 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { listConsultants, type ConsultantStatus } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
+import { currencyOptions, listActiveCurrencies } from "@/lib/services/currencies";
 import { firstParams, type SearchParamValue } from "@/lib/search-params";
 import { cn } from "cn";
 
@@ -25,12 +25,13 @@ export default async function ConsultantsPage({
   searchParams: Promise<Record<string, SearchParamValue>>;
 }) {
   const params = firstParams(await searchParams, ["q", "currency", "archived"] as const);
-  const currency = params.currency === "USD" || params.currency === "CAD" ? (params.currency as Currency) : "";
+  const currency = params.currency && /^[A-Z]{3}$/.test(params.currency) ? params.currency : "";
   // Loaded alongside the session check; used only once the check has passed.
   const consultantsLoad = loadEarly(listConsultants({ q: params.q, currency, archived: params.archived === "1" }));
+  const currenciesLoad = loadEarly(listActiveCurrencies());
   const user = await requirePagePermission("consultant:view");
   const canCreate = user ? can(user, "consultant:create") : false;
-  const consultants = await consultantsLoad;
+  const [consultants, currencies] = await Promise.all([consultantsLoad, currenciesLoad]);
 
   const filtered = Boolean(params.q?.trim()) || Boolean(currency) || params.archived === "1";
 
@@ -63,9 +64,12 @@ export default async function ConsultantsPage({
               className="sm:w-40"
               selectClassName="w-full"
             >
-              <option value="">USD and CAD</option>
-              <option value="USD">USD only</option>
-              <option value="CAD">CAD only</option>
+              <option value="">All currencies</option>
+              {currencyOptions(currencies, currency).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
             </NativeSelect>
             <label className="flex h-8 cursor-pointer items-center gap-2 text-[13px] whitespace-nowrap text-foreground select-none max-sm:h-9 sm:px-1">
               <input

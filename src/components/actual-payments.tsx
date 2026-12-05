@@ -23,6 +23,7 @@ import {
   type CurrencyChoice,
   type SavedActualPayment,
 } from "@/lib/actual-payments-client";
+import { dollarsToCents } from "@/lib/money";
 
 /*
  * "Actual payment" entries: any number of { method, currency, paid amount } rows recorded against an
@@ -117,6 +118,36 @@ export function draftsError(drafts: ActualPaymentDraft[]): string | null {
   }
   return null;
 }
+
+/**
+ * The received amount a save would store, in the instalment's cents: the amount due for "Mark paid",
+ * otherwise the typed amount (blank = 0). Null when the typed amount can't be read (the server reports it).
+ */
+export function resultingReceivedCents(amount: string, markPaid: boolean, amountDueCents: number): number | null {
+  if (markPaid) return amountDueCents;
+  if (!amount.trim()) return 0;
+  try {
+    return dollarsToCents(amount);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The rule between the received amount and the actual payment entries (the server enforces the same):
+ * money received needs at least one entry, and entries need money received. The amounts themselves are
+ * never compared or converted. Null when the save may go ahead (or the received amount can't be read).
+ */
+export function receivedRuleError(receivedCents: number | null, drafts: ActualPaymentDraft[]): string | null {
+  if (receivedCents === null) return null;
+  const hasEntries = draftsPayload(drafts).length > 0;
+  if (receivedCents > 0 && !hasEntries) return ACTUAL_PAYMENT_REQUIRED;
+  if (receivedCents <= 0 && hasEntries) return RECEIVED_AMOUNT_REQUIRED;
+  return null;
+}
+
+export const ACTUAL_PAYMENT_REQUIRED = "Add at least one actual payment for the received amount.";
+export const RECEIVED_AMOUNT_REQUIRED = "Enter a received amount above zero before adding actual payments.";
 
 /** An amount the user has typed that can't be saved as is (blank is fine). */
 function amountInvalid(value: string) {

@@ -552,6 +552,8 @@ describe("saveActualPayments", () => {
     expect((await call({ entries: [] })).status).toBe(403);
 
     await signInAs(staff);
+    // Entries need a received amount above zero on the payment.
+    await recordPayment(staff, first.id, { amountReceived: "500.00", dateReceived: "2026-03-02" });
     const ok = await call({ entries: [{ method: "Bank transfer", currency: "INR", amount: "50,000" }] });
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as { entries: { id: string; method: string | null; currency: string; amount: string }[] };
@@ -976,6 +978,7 @@ describe("payment save without method and reference", () => {
       reference: "CHQ-77",
       notes: "first",
     });
+    await saveActualPayments(staff, first.id, { entries: [{ method: "Cheque", currency: "CAD", amount: "1000" }] });
     await verifyPayment(admin, first.id, { decision: "confirm" });
     // Even a method that has since been turned off stays.
     await updatePaymentMethod(superAdmin, "pm_cheque", { active: false });

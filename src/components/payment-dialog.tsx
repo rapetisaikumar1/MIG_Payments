@@ -22,6 +22,8 @@ import {
   draftsChanged,
   draftsError,
   draftsPayload,
+  receivedRuleError,
+  resultingReceivedCents,
   toDrafts,
   type ActualPaymentDraft,
 } from "@/components/actual-payments";
@@ -123,7 +125,10 @@ export function PaymentDialog({
 
   async function save(markPaid = false) {
     // Checked before anything is sent, so a bad entry doesn't leave the payment half saved.
-    const actualProblem = draftsError(actual);
+    // Money received needs an actual payment entry, and entries need money received (amounts never compared).
+    const actualProblem =
+      draftsError(actual) ??
+      receivedRuleError(resultingReceivedCents(amount, markPaid, instalment.amountDueCents), actual);
     if (actualProblem) {
       setError(actualProblem);
       return;
@@ -137,32 +142,35 @@ export function PaymentDialog({
     setError(null);
     let paymentSaved = false;
     try {
-      if (!onlyActual) {
-        const result = await send<SavedPayment>(`/api/instalments/${instalment.id}`, "PATCH", {
-          amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
-          dateReceived: markPaid ? dateReceived || today : dateReceived || null,
-          // method and reference are left out on purpose: the server keeps whatever is stored.
-          notes: notes || null,
-          markPaid,
-        });
+      if (onlyActual) {
+        const { entries } = await send<{ entries: SavedActualPayment[] }>(
+          `/api/instalments/${instalment.id}/actual-payments`,
+          "PUT",
+          { entries: draftsPayload(actual) },
+        );
+        setSavedActual(entries);
+        setActual(toDrafts(entries));
+      } else {
+        // One request saves the payment and its actual payment entries together (the server checks
+        // the rule between them and refuses both if either is wrong).
+        const result = await send<SavedPayment & { actualPayments?: SavedActualPayment[] }>(
+          `/api/instalments/${instalment.id}`,
+          "PATCH",
+          {
+            amountReceived: markPaid ? centsToInput(instalment.amountDueCents) : amount || "0",
+            dateReceived: markPaid ? dateReceived || today : dateReceived || null,
+            // method and reference are left out on purpose: the server keeps whatever is stored.
+            notes: notes || null,
+            markPaid,
+            actualPayments: draftsPayload(actual),
+          },
+        );
         setSaved(formValues(result));
-        paymentSaved = true;
-      }
-      if (actualChanged) {
-        try {
-          const { entries } = await send<{ entries: SavedActualPayment[] }>(
-            `/api/instalments/${instalment.id}/actual-payments`,
-            "PUT",
-            { entries: draftsPayload(actual) },
-          );
-          setSavedActual(entries);
-          setActual(toDrafts(entries));
-        } catch (err) {
-          if (!paymentSaved) throw err;
-          throw new Error(
-            `Payment saved, but the actual payment was not: ${err instanceof Error ? err.message : "Something went wrong. Try again."}`,
-          );
+        if (Array.isArray(result.actualPayments)) {
+          setSavedActual(result.actualPayments);
+          setActual(toDrafts(result.actualPayments));
         }
+        paymentSaved = true;
       }
       if (files.length) await uploadProofFiles(instalment.id, files);
       toast.success(
@@ -177,7 +185,7 @@ export function PaymentDialog({
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the payment");
-      // The payment itself went through: show it on the page behind the (still open) dialog.
+      // The payment itself went through (the proof upload failed): show it on the page behind the (still open) dialog.
       if (paymentSaved) router.refresh();
     } finally {
       setPending(false);

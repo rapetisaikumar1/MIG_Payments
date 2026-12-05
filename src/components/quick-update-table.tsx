@@ -20,7 +20,10 @@ import {
   draftsChanged,
   draftsError,
   draftsPayload,
+  receivedRuleError,
+  resultingReceivedCents,
   toDrafts,
+  ACTUAL_PAYMENT_REQUIRED,
   type ActualPaymentDraft,
 } from "@/components/actual-payments";
 import { ProofGallery, type ExistingProof } from "@/components/proof-picker";
@@ -210,10 +213,14 @@ function QuickRow({
     // Checked before anything is sent, so a bad entry doesn't leave the row half saved.
     const actualProblem = draftsError(actual);
     setActualErrors(!!actualProblem);
-    if (actualProblem) {
-      // In the table the entries are edited in a popover: open it on the flagged entry.
-      if (!stacked) setActualOpen(true);
-      toast.error(`${row.consultantName}: ${actualProblem}`);
+    // Money received needs an actual payment entry, and entries need money received (amounts never compared).
+    const ruleProblem = actualProblem
+      ? null
+      : receivedRuleError(resultingReceivedCents(amount, markPaid, row.amountDueCents), actual);
+    if (actualProblem || ruleProblem) {
+      // In the table the entries are edited in a popover: open it on the flagged entry (or to add one).
+      if (!stacked && (actualProblem || ruleProblem === ACTUAL_PAYMENT_REQUIRED)) setActualOpen(true);
+      toast.error(`${row.consultantName}: ${actualProblem ?? ruleProblem}`);
       return;
     }
     const actualChanged = draftsChanged(actual, savedActual);
@@ -226,19 +233,22 @@ function QuickRow({
       dateReceived !== savedPayment.dateReceived ||
       notes !== savedPayment.notes;
     setPending(true);
-    let paymentSaved = false;
     try {
       if (sendPayment) {
-        // No method or reference: the server keeps the stored ones (methods now live on the entries).
+        // One request saves the payment and its actual payment entries together (the server checks
+        // the rule between them and refuses both if either is wrong). No method or reference: the
+        // server keeps the stored ones (methods now live on the entries).
         const saved = await send<{
           amountReceivedCents: number;
           dateReceived: string | null;
           notes: string | null;
+          actualPayments?: SavedActualPayment[];
         }>(`/api/instalments/${row.instalmentId}`, "PATCH", {
           amountReceived: markPaid ? centsToInput(row.amountDueCents) : amount || "0",
           dateReceived: markPaid ? dateReceived || today : dateReceived || null,
           notes: notes.trim() || null,
           markPaid,
+          actualPayments: draftsPayload(actual),
         });
         // Show what was saved straight away (the refresh that re-keys this row can arrive later),
         // so a quick second Save after "Mark paid" does not send the old empty amount.
@@ -251,9 +261,11 @@ function QuickRow({
         setDateReceived(next.dateReceived);
         setNotes(next.notes);
         setSavedPayment(next);
-        paymentSaved = true;
-      }
-      if (actualChanged) {
+        if (Array.isArray(saved.actualPayments)) {
+          setSavedActual(saved.actualPayments);
+          setActual(toDrafts(saved.actualPayments));
+        }
+      } else {
         try {
           const { entries } = await send<{ entries: SavedActualPayment[] }>(
             `/api/instalments/${row.instalmentId}/actual-payments`,
@@ -264,11 +276,7 @@ function QuickRow({
           setActual(toDrafts(entries));
         } catch (error) {
           const reason = error instanceof Error ? error.message : "Something went wrong. Try again.";
-          throw new Error(
-            paymentSaved
-              ? `${row.consultantName}: payment saved, but the actual payment was not. ${reason}`
-              : `${row.consultantName}: the actual payment was not saved. ${reason}`,
-          );
+          throw new Error(`${row.consultantName}: the actual payment was not saved. ${reason}`);
         }
       }
       toast.success(
@@ -277,7 +285,6 @@ function QuickRow({
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update");
-      if (paymentSaved) router.refresh();
     } finally {
       setPending(false);
     }

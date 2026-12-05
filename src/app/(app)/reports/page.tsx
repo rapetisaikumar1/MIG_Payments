@@ -14,6 +14,7 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/report-filters";
 import { runReport, type ReportFilters } from "@/lib/queries";
 import { can } from "@/lib/permissions";
 import { loadEarly, requirePagePermission } from "@/lib/session";
+import { currencyOptions, listActiveCurrencies } from "@/lib/services/currencies";
 import { firstParam } from "@/lib/search-params";
 import { ReportPeriodBar } from "./report-period-bar";
 import { ReportSummary } from "./report-summary";
@@ -65,9 +66,10 @@ export default async function ReportsPage({
   const filters = filtersFromSearch(params);
   // Loaded alongside the session check; used only once the check has passed.
   const reportLoad = loadEarly(runReport(filters));
+  const currenciesLoad = loadEarly(listActiveCurrencies());
   const user = await requirePagePermission("report:view");
   const canExport = can(user, "report:export");
-  const report = await reportLoad;
+  const [report, currencies] = await Promise.all([reportLoad, currenciesLoad]);
   const query = filtersToQuery(filters);
   const view = VIEWS.find((item) => item.id === filters.view) ?? VIEWS[0];
   const isMissed = filters.view === "missed";
@@ -132,9 +134,12 @@ export default async function ReportsPage({
               </NativeSelect>
             )}
             <NativeSelect id="report-currency" name="currency" defaultValue={filters.currency ?? ""} aria-label="Currency" selectClassName="w-full">
-              <option value="">USD and CAD</option>
-              <option value="USD">USD</option>
-              <option value="CAD">CAD</option>
+              <option value="">All currencies</option>
+              {currencyOptions(currencies, filters.currency).map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
             </NativeSelect>
             <Button type="submit" variant="outline">
               Filter
