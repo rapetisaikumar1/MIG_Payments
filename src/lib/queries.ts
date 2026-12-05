@@ -1,10 +1,11 @@
 import { cache } from "react";
-import type { Currency, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { formatDateOnly, monthRange, parseDateOnly, todayISO } from "@/lib/dates";
 import { CLOSURE_REASON_LABELS } from "@/lib/closure";
 import type { InstalmentStatus } from "@/lib/instalment-status";
 import { sortAccountTotals, type AccountTotal } from "@/lib/actual-payment-totals";
+import { isCurrencyCode, withBaseCurrencies, type CurrencyCode } from "@/lib/currency-order";
 import {
   actualPaymentsText,
   toConsultantView,
@@ -39,7 +40,8 @@ export type ReportRow = {
   // Legacy contact details: no longer collected, only exported (CSV) for consultants that still have them.
   phone: string | null;
   email: string | null;
-  currency: Currency;
+  /** The plan's 3-letter currency code (from the Currencies list). */
+  currency: CurrencyCode;
   planId: string;
   planLabel: string;
   sequence: number;
@@ -156,8 +158,11 @@ export async function getOverview() {
     .filter((row) => row.status === "MISSED")
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
+  // One key per code in `currencies` (USD and CAD always, then any other code in use);
+  // amounts in different currencies are never added together.
+  const currencies = withBaseCurrencies([...dueThisMonth, ...receivedThisMonth, ...missed].map((row) => row.currency));
   const sumByCurrency = (list: ReportRow[], pick: (row: ReportRow) => number) => {
-    const totals = { USD: 0, CAD: 0 };
+    const totals: Record<CurrencyCode, number> = Object.fromEntries(currencies.map((code) => [code, 0]));
     for (const row of list) totals[row.currency] += pick(row);
     return totals;
   };
@@ -165,6 +170,7 @@ export async function getOverview() {
   return {
     today,
     month,
+    currencies,
     dueCount: dueThisMonth.length,
     missedCount: missed.length,
     pendingVerification,
@@ -197,12 +203,11 @@ function consultantStatus(archived: boolean, planStatuses: string[], missedCount
 }
 
 /**
- * A currency filter on contract currency (USD/CAD). The filter dropdowns list every configured
- * currency; a code that isn't a contract currency (e.g. INR) matches nothing.
+ * A currency filter on contract currency: any 3-letter code matches consultants (and their
+ * plans) in exactly that currency; blank or malformed means no filter.
  */
-function contractCurrencyFilter(code: string | undefined): Prisma.EnumCurrencyFilter | Currency | undefined {
-  if (!code) return undefined;
-  return code === "USD" || code === "CAD" ? code : { in: [] };
+function contractCurrencyFilter(code: string | undefined): CurrencyCode | undefined {
+  return isCurrencyCode(code) ? code : undefined;
 }
 
 export async function listConsultants(filters: { q?: string; currency?: string; archived?: boolean }) {
@@ -348,12 +353,25 @@ export type ReportFilters = {
   to?: string;
   basis: "received" | "due";
   status?: InstalmentStatus | "";
-  /** A configured currency code; only USD/CAD can match (see contractCurrencyFilter). */
+  /** A 3-letter currency code: only rows in exactly that contract currency (see contractCurrencyFilter). */
   currency?: string;
   q?: string;
 };
 
-function emptyTotals() {
+export type ReportBucket = {
+  dueCents: number;
+  receivedCents: number;
+  confirmedCents: number;
+  unverifiedCents: number;
+  outstandingCents: number;
+  writtenOffCents: number;
+  count: number;
+};
+
+/** Report totals per currency code: never summed across codes. */
+export type ReportTotals = Record<CurrencyCode, ReportBucket>;
+
+function emptyTotals(): ReportBucket {
   return {
     dueCents: 0,
     receivedCents: 0,
@@ -432,10 +450,11 @@ export async function runReport(filters: ReportFilters) {
     return left.localeCompare(right) || a.consultantName.localeCompare(b.consultantName);
   });
 
-  const totals = {
-    USD: emptyTotals(),
-    CAD: emptyTotals(),
-  };
+  // USD and CAD always (zero when no rows), plus a bucket for every other code in the rows,
+  // in withBaseCurrencies order (object key order is that order).
+  const totals: ReportTotals = Object.fromEntries(
+    withBaseCurrencies(rows.map((row) => row.currency)).map((code) => [code, emptyTotals()]),
+  );
   for (const row of rows) {
     const bucket = totals[row.currency];
     bucket.dueCents += row.amountDueCents;
@@ -452,7 +471,12 @@ export async function runReport(filters: ReportFilters) {
   return { rows, totals, today, generatedAt: new Date().toISOString() };
 }
 
-export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof runReport>>["totals"]) {
+/** Currency codes of report totals in display order: USD, CAD, then the rest alphabetically. */
+export function reportTotalCurrencies(totals: ReportTotals): CurrencyCode[] {
+  return withBaseCurrencies(Object.keys(totals));
+}
+
+export function reportToCsv(rows: ReportRow[], totals: ReportTotals) {
   const headers = [
     "Consultant",
     "Phone",
@@ -522,8 +546,9 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
     );
   }
   lines.push("");
-  for (const currency of ["USD", "CAD"] as const) {
-    const bucket = totals[currency];
+  // One TOTAL line per currency (USD, CAD first, then any other code alphabetically).
+  for (const currency of reportTotalCurrencies(totals)) {
+    const bucket = totals[currency] ?? emptyTotals();
     lines.push(
       [
         `TOTAL ${currency}`,
@@ -540,7 +565,7 @@ export function reportToCsv(rows: ReportRow[], totals: Awaited<ReturnType<typeof
         "",
         "",
         "",
-        "USD and CAD are totaled separately",
+        "Each currency is totaled separately",
         `confirmed ${(bucket.confirmedCents / 100).toFixed(2)}`,
         "",
         `unverified ${(bucket.unverifiedCents / 100).toFixed(2)}`,

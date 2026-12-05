@@ -1,17 +1,14 @@
-import type { Currency } from "@prisma/client";
 import type { ReportFilters, runReport } from "@/lib/queries";
 import { Money } from "@/components/money";
 import { StatCard, StatGrid } from "@/components/stat-card";
 
 export type ReportTotals = Awaited<ReturnType<typeof runReport>>["totals"];
-type Bucket = ReportTotals[Currency];
+type Bucket = ReportTotals[string];
 type MoneyKey = Exclude<keyof Bucket, "count">;
-
-const ORDER: Currency[] = ["USD", "CAD"];
 
 /**
  * The report's summary strip: four cells chosen by view. Money cells list each shown
- * currency on its own line (USD and CAD are never added); counts are summed.
+ * currency on its own line (different currencies are never added); counts are summed.
  * Returns null when no shown currency has rows, so the page can render its empty state.
  */
 export function ReportSummary({
@@ -25,9 +22,11 @@ export function ReportSummary({
   currency: string;
   className?: string;
 }): React.JSX.Element | null {
+  // Totals arrive ordered (USD, CAD, then the rest alphabetically); keep that order.
+  const codes = Object.keys(totals);
   const shown = currency
-    ? ORDER.filter((code) => code === currency)
-    : ORDER.filter((code) => totals[code].count > 0);
+    ? codes.filter((code) => code === currency)
+    : codes.filter((code) => totals[code].count > 0);
   if (!shown.some((code) => totals[code].count > 0)) return null;
 
   const count = shown.reduce((sum, code) => sum + totals[code].count, 0);

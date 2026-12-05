@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { ArrowRight, ClipboardCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -60,19 +61,18 @@ export default async function OverviewPage() {
           label="Due this month"
           value={String(overview.dueCount)}
           href="/dashboard"
-          hint={
-            <HintLines lead={monthLabel} usd={overview.dueThisMonth.USD} cad={overview.dueThisMonth.CAD} />
+          hint={<HintLines lead={monthLabel} currencies={overview.currencies} amounts={overview.dueThisMonth} />}
+        />
+        <StatCard
+          label="Received this month"
+          value={
+            <span className="flex flex-col">
+              {overview.currencies.map((code) => (
+                <Money key={code} cents={overview.receivedThisMonth[code] ?? 0} currency={code} />
+              ))}
+            </span>
           }
-        />
-        <StatCard
-          label="Received · USD"
-          value={<Money cents={overview.receivedThisMonth.USD} currency="USD" />}
-          hint="Date received this month"
-        />
-        <StatCard
-          label="Received · CAD"
-          value={<Money cents={overview.receivedThisMonth.CAD} currency="CAD" />}
-          hint="Kept separate from USD"
+          hint="By date received"
         />
         <StatCard
           label="Overdue instalments"
@@ -81,7 +81,7 @@ export default async function OverviewPage() {
           href="/reports?view=missed"
           hint={
             overview.missedCount ? (
-              <HintLines lead="Outstanding" usd={overview.outstandingMissed.USD} cad={overview.outstandingMissed.CAD} />
+              <HintLines lead="Outstanding" currencies={overview.currencies} amounts={overview.outstandingMissed} />
             ) : (
               "Past due and not fully paid"
             )
@@ -190,7 +190,7 @@ export default async function OverviewPage() {
 
       <AccountTotals
         totals={accountTotals}
-        title="Actual payments by account"
+        title="Accounts summary"
         description={`Entries on instalments due in ${formatMonthLabel(currentMonth)}. For reference only.`}
       />
     </div>
@@ -198,19 +198,34 @@ export default async function OverviewPage() {
 }
 
 /**
- * A strip hint with a lead line and both currencies. The amounts share a line only from xl, where
- * the cell is wide enough; below that each takes its own line, so a "·" never starts or ends a line.
+ * A strip hint with a lead line and one amount per currency (never added together). Two amounts
+ * share a line only from xl, where the cell is wide enough; below that, or with more currencies,
+ * each takes its own line, so a "·" never starts or ends a line.
  */
-function HintLines({ lead, usd, cad }: { lead: string; usd: number; cad: number }) {
+function HintLines({
+  lead,
+  currencies,
+  amounts,
+}: {
+  lead: string;
+  currencies: string[];
+  amounts: Record<string, number>;
+}) {
+  const inline = currencies.length <= 2;
   return (
     <span className="flex flex-col">
       <span>{lead}</span>
-      <span className="flex flex-col xl:flex-row xl:gap-x-1.5">
-        <Money cents={usd} currency="USD" />
-        <span aria-hidden className="hidden xl:inline">
-          ·
-        </span>
-        <Money cents={cad} currency="CAD" />
+      <span className={inline ? "flex flex-col xl:flex-row xl:gap-x-1.5" : "flex flex-col"}>
+        {currencies.map((code, index) => (
+          <Fragment key={code}>
+            {index > 0 && inline ? (
+              <span aria-hidden className="hidden xl:inline">
+                ·
+              </span>
+            ) : null}
+            <Money cents={amounts[code] ?? 0} currency={code} />
+          </Fragment>
+        ))}
       </span>
     </span>
   );

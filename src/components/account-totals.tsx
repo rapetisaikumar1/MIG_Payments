@@ -13,7 +13,7 @@ import { groupActualAmount } from "@/lib/actual-payments-client";
  */
 export function AccountTotals({
   totals,
-  title = "Actual payments by account",
+  title = "Accounts summary",
   description = "For reference only. Not included in any totals above.",
   className,
 }: {

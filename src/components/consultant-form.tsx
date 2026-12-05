@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Currency } from "@prisma/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,19 +14,27 @@ export function ConsultantForm({
   mode,
   consultant,
   currencyLocked,
+  currencies,
 }: {
   mode: "create" | "edit";
   currencyLocked?: boolean;
   consultant?: {
     id: string;
     name: string;
-    currency: Currency;
+    currency: string;
     notes: string | null;
   };
+  /** Active configured currencies, in display order. */
+  currencies: { code: string; name: string }[];
 }) {
   const router = useRouter();
   const [name, setName] = useState(consultant?.name ?? "");
-  const [currency, setCurrency] = useState<Currency>(consultant?.currency ?? "CAD");
+  const [currency, setCurrency] = useState<string>(
+    consultant?.currency ?? (currencies.some((option) => option.code === "CAD") ? "CAD" : (currencies[0]?.code ?? "")),
+  );
+  // A saved currency that has been turned off since stays selectable, marked "(off)".
+  const savedOff =
+    consultant && !currencies.some((option) => option.code === consultant.currency) ? consultant.currency : null;
   const [notes, setNotes] = useState(consultant?.notes ?? "");
   const [pending, setPending] = useState(false);
 
@@ -68,13 +75,13 @@ export function ConsultantForm({
           hint={
             currencyLocked
               ? "Currency is locked because this consultant already has a payment plan."
-              : "Every instalment on this profile uses this currency. USD and CAD are never added together."
+              : "Every instalment on this profile uses this currency. Different currencies are never added together."
           }
         >
           <Select
             value={currency}
             onValueChange={(value) => {
-              if (value === "USD" || value === "CAD") setCurrency(value);
+              if (typeof value === "string") setCurrency(value);
             }}
             disabled={currencyLocked}
           >
@@ -82,8 +89,12 @@ export function ConsultantForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="USD">USD — US dollar</SelectItem>
-              <SelectItem value="CAD">CAD — Canadian dollar</SelectItem>
+              {currencies.map((option) => (
+                <SelectItem key={option.code} value={option.code}>
+                  {option.code} — {option.name}
+                </SelectItem>
+              ))}
+              {savedOff ? <SelectItem value={savedOff}>{savedOff} (off)</SelectItem> : null}
             </SelectContent>
           </Select>
         </FormField>

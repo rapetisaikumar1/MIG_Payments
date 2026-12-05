@@ -11,11 +11,6 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-enum Currency {
-  USD
-  CAD
-}
-
 enum PlanStatus {
   ACTIVE
   COMPLETED
@@ -89,7 +84,9 @@ model Consultant {
   // No longer collected or shown; kept nullable so values stored before removal stay intact.
   phone       String?
   email       String?       @unique
-  currency    Currency
+  // 3-letter code of a "PaymentCurrency" (plain text; CHECK '^[A-Z]{3}$' in the migration).
+  // New and changed values must be an active currency (checked by the app).
+  currency    String
   notes       String?
   archived    Boolean       @default(false)
   createdAt   DateTime      @default(now())
@@ -107,7 +104,8 @@ model PaymentPlan {
   consultant       Consultant     @relation(fields: [consultantId], references: [id], onDelete: Cascade)
   label            String
   totalAmountCents Int
-  currency         Currency
+  // Always the consultant's currency at the time the plan was created (plain text code).
+  currency         String
   firstPaymentDate DateTime       @db.Date
   status           PlanStatus     @default(ACTIVE)
   notes            String?
@@ -241,8 +239,8 @@ model PaymentMethod {
   @@index([active, sortOrder])
 }
 
-// The currencies offered for actual payment entries, managed in-app (currency:manage).
-// Separate from the "Currency" enum used by consultants and plans. "ActualPayment"."currency"
+// The currencies offered for actual payment entries and for a consultant's contract currency,
+// managed in-app (currency:manage). "ActualPayment"."currency" (like "Consultant"."currency")
 // is plain text holding the code an entry was saved with, so turning a currency off never
 // rewrites past entries. Codes are 3 uppercase letters and never change after creation.
 model PaymentCurrency {

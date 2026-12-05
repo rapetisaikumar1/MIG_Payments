@@ -15,6 +15,7 @@ import { StatCard, StatGrid } from "@/components/stat-card";
 import { PaymentDialog } from "@/components/payment-dialog";
 import { AttachButton } from "@/components/attachment-dialog";
 import { ProofGallery } from "@/components/proof-picker";
+import { ActualPaymentsList } from "@/components/actual-payments";
 import { StatusBadge } from "@/components/status-badge";
 import { VerificationBadge } from "@/components/verification-badge";
 import { formatDisplayDate, formatTimestamp, todayISO } from "@/lib/dates";
@@ -280,9 +281,12 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                   </StatGrid>
 
                   {/* Table only when the plan block is wide enough for all its columns (sidebar width varies);
-                      narrower blocks get the stacked list instead of a sideways-scrolling table. */}
+                      narrower blocks get the stacked list instead of a sideways-scrolling table. 77rem: the
+                      table's narrowest with long content (7-digit amounts, three entries, "Partially paid",
+                      "Awaiting verification", four proofs) is ~1214px at 8px cell padding. Keep the
+                      Account cell (w-28) and paddings tight; widening a column means raising this. */}
                   <div className="@container">
-                  <ul className="divide-y divide-border @min-[68rem]:hidden">
+                  <ul className="divide-y divide-border @min-[77rem]:hidden">
                     {plan.instalments.map((instalment) => (
                       <li key={instalment.id} className="grid grid-cols-1 gap-1.5 px-4 py-3 text-[13px]">
                         <div className="flex items-baseline justify-between gap-3">
@@ -292,7 +296,7 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                           </p>
                           <Money cents={instalment.amountDueCents} currency={plan.currency} className="shrink-0 font-medium" />
                         </div>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs break-words text-muted-foreground">
                           Received{" "}
                           <Money
                             cents={instalment.amountReceivedCents}
@@ -330,19 +334,19 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                       </li>
                     ))}
                   </ul>
-                  <Table className="hidden @min-[68rem]:table">
+                  <Table className="hidden @min-[77rem]:table [&_td]:px-2 [&_th]:px-2">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-10 tabular">#</TableHead>
                         <TableHead>Due</TableHead>
                         <TableHead className="text-right">Amount</TableHead>
                         <TableHead className="text-right">Received</TableHead>
-                        <TableHead className="text-right tabular">Left to pay</TableHead>
                         <TableHead>Date received</TableHead>
                         <TableHead>Account</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead>Verification</TableHead>
                         <TableHead>Proof</TableHead>
+                        <TableHead className="text-right">Left to pay</TableHead>
                         {canRecord ? (
                           <TableHead className="text-right">
                             <span className="sr-only">Actions</span>
@@ -364,19 +368,6 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               currency={plan.currency}
                               className={cn(!instalment.amountReceivedCents && "text-muted-foreground")}
                             />
-                            {/* As wide as the column (w-0 min-w-full: it never widens it), wrapping between entries. */}
-                            <ActualPaidAs entries={instalment.actualPayments} className="w-0 min-w-full whitespace-normal" />
-                          </TableCell>
-                          <TableCell className="text-right tabular">
-                            {hasLeftToPay(instalment) ? (
-                              <Money
-                                cents={instalment.outstandingCents}
-                                currency={plan.currency}
-                                className={cn(isLeftToPayLate(instalment) && "font-medium text-danger")}
-                              />
-                            ) : (
-                              <span className="text-subtle-foreground">—</span>
-                            )}
                           </TableCell>
                           <TableCell className="tabular">
                             {instalment.dateReceived ? (
@@ -385,13 +376,8 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                               <span className="text-subtle-foreground">—</span>
                             )}
                           </TableCell>
-                          <TableCell>
-                            <MethodText instalment={instalment} />
-                            {instalment.reference ? (
-                              <span className="block max-w-32 truncate text-xs text-muted-foreground" title={instalment.reference}>
-                                {instalment.reference}
-                              </span>
-                            ) : null}
+                          <TableCell className="py-1.5">
+                            <AccountCell instalment={instalment} />
                           </TableCell>
                           <TableCell>
                             <StatusBadge status={instalment.status} />
@@ -418,8 +404,24 @@ export default async function ConsultantPage({ params }: { params: Promise<{ id:
                                   </div>
                                 ) : null}
                               </div>
+                            ) : instalment.proofs.length ? (
+                              // Read only: the same small tiles, at least two per line.
+                              <div className="min-w-[3.75rem] [&_button]:size-7">
+                                <ProofGallery proofs={instalment.proofs} />
+                              </div>
                             ) : (
-                              <ProofGallery proofs={instalment.proofs} />
+                              <span className="text-subtle-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right tabular">
+                            {hasLeftToPay(instalment) ? (
+                              <Money
+                                cents={instalment.outstandingCents}
+                                currency={plan.currency}
+                                className={cn(isLeftToPayLate(instalment) && "font-medium text-danger")}
+                              />
+                            ) : (
+                              <span className="text-subtle-foreground">—</span>
                             )}
                           </TableCell>
                           {canRecord ? (
@@ -510,49 +512,61 @@ function VerificationCell({
 }
 
 /**
- * The Account cell: the actual payment entries' accounts (methods) (each once, in entry order), or the legacy
- * instalment-level method when no entry has one. Null when neither is set.
+ * The table's Account cell: the actual payment entries, one each ("INR 500,000.00" with its account muted
+ * beneath, both cut short with the whole entry in the tooltip; three, or two and "+N more"), as on This month.
+ * Without entries, any legacy instalment-level method (account), else "—". A legacy reference sits muted below.
+ * Reference only: never summed or converted.
  */
-function paymentMethods(instalment: Pick<InstalmentView, "actualPayments" | "method">) {
-  const methods = [...new Set(instalment.actualPayments.map((entry) => entry.method).filter(Boolean))];
-  return methods.length ? methods.join(", ") : instalment.method;
-}
-
-function MethodText({ instalment }: { instalment: Pick<InstalmentView, "actualPayments" | "method"> }) {
-  const methods = paymentMethods(instalment);
-  if (!methods) return <span className="text-subtle-foreground">—</span>;
+function AccountCell({ instalment }: { instalment: Pick<InstalmentView, "actualPayments" | "method" | "reference"> }) {
   return (
-    <span className="block max-w-40 truncate" title={methods}>
-      {methods}
-    </span>
+    <div className="w-28" data-slot="instalment-accounts">
+      {instalment.actualPayments.length ? (
+        <ActualPaymentsList entries={instalment.actualPayments} limit={3} className="text-xs" />
+      ) : instalment.method ? (
+        <p className="truncate" title={instalment.method}>
+          {instalment.method}
+        </p>
+      ) : (
+        <span className="text-subtle-foreground">—</span>
+      )}
+      {instalment.reference ? (
+        <p className="mt-0.5 truncate text-xs text-muted-foreground" title={instalment.reference}>
+          {instalment.reference}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 /**
  * Saved actual payment entries as a muted line ("Paid as MIG USA USD 1,000.00 · CAD 300.00"), nothing when
- * there are none. Reference only: shown entry by entry, never summed or converted.
+ * there are none (stacked layout). Each entry ("account currency amount") stays on one line and the line
+ * wraps between entries; an entry wider than the line has its account cut short (never its amount),
+ * the whole entry in its tooltip.
+ * Reference only: shown entry by entry, never summed or converted.
  */
-function ActualPaidAs({ entries, className }: { entries: InstalmentView["actualPayments"]; className?: string }) {
+function ActualPaidAs({ entries }: { entries: InstalmentView["actualPayments"] }) {
   if (!entries.length) return null;
   return (
-    <p className={cn("text-xs text-muted-foreground", className)} data-slot="actual-paid-as">
-      Paid as{" "}
-      {entries.map((entry, index) => (
-        <span key={entry.id}>
-          {index ? " " : null}
-          {/* Method and amount each wrap as a unit (in the narrow table column the method sits above
-              its amount); the "·" stays with the entry before it, so a wrapped line never starts with one. */}
-          {entry.method ? (
-            <>
-              <span className="inline-block max-w-full [overflow-wrap:anywhere]">{entry.method}</span>{" "}
-            </>
-          ) : null}
-          <span className="tabular inline-block max-w-full [overflow-wrap:anywhere]">
-            {entry.currency} {groupActualAmount(entry.amount)}
-            {index < entries.length - 1 ? <span className="text-subtle-foreground"> ·</span> : null}
+    <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground" data-slot="actual-paid-as">
+      <span>Paid as</span>
+      {entries.map((entry, index) => {
+        const amount = `${entry.currency} ${groupActualAmount(entry.amount)}`;
+        return (
+          <span
+            key={entry.id}
+            className="flex max-w-full min-w-0 items-baseline gap-1"
+            title={entry.method ? `${entry.method} · ${amount}` : amount}
+          >
+            {entry.method ? <span className="min-w-0 truncate">{entry.method}</span> : null}
+            {/* The amount is never cut; the "·" stays with the entry before it, so a wrapped line never starts with one. */}
+            <span className="shrink-0 whitespace-nowrap tabular">
+              {amount}
+              {index < entries.length - 1 ? <span className="text-subtle-foreground"> ·</span> : null}
+            </span>
           </span>
-        </span>
-      ))}
+        );
+      })}
     </p>
   );
 }

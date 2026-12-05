@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { Currency } from "@prisma/client";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +28,7 @@ export function PlanBuilder({
 }: {
   consultantId: string;
   consultantName: string;
-  currency: Currency;
+  currency: string;
   suggestedDate: string;
 }) {
   const router = useRouter();

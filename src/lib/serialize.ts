@@ -2,7 +2,6 @@ import type {
   ActualPayment,
   ClosureReason,
   Consultant,
-  Currency,
   Instalment,
   PaymentPlan,
   PaymentProof,
@@ -12,6 +11,7 @@ import type {
 import { formatDateOnly, todayISO } from "@/lib/dates";
 import { deriveInstalmentStatus, type InstalmentStatus } from "@/lib/instalment-status";
 import { outstandingCents } from "@/lib/money";
+import type { CurrencyCode } from "@/lib/currency-order";
 
 export type ProofView = {
   id: string;
@@ -140,7 +140,8 @@ export type PlanView = {
   id: string;
   consultantId: string;
   label: string;
-  currency: Currency;
+  /** 3-letter code from the Currencies list (the consultant's currency when the plan was made). */
+  currency: CurrencyCode;
   totalAmountCents: number;
   receivedCents: number;
   outstandingCents: number;

@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { PrismaClient, type Currency } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import { addMonthsISO, parseDateOnly, todayISO } from "../src/lib/dates";
 import { generateSchedule } from "../src/lib/schedule";
 import { solidPng } from "../src/lib/storage/solid-png";
@@ -291,7 +291,7 @@ async function createPlan(input: {
   createdById: string;
   recorderId: string;
   verifierId: string;
-  consultant: { name: string; currency: Currency; notes: string };
+  consultant: { name: string; currency: string; notes: string };
   label: string;
   totalCents: number;
   months: number;

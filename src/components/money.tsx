@@ -1,4 +1,3 @@
-import type { Currency } from "@prisma/client";
 import { cn } from "cn";
 import { formatMoney } from "@/lib/money";
 
@@ -8,7 +7,7 @@ export function Money({
   className,
 }: {
   cents: number;
-  currency: Currency;
+  currency: string;
   className?: string;
 }) {
   return <span className={cn("tabular whitespace-nowrap", className)}>{formatMoney(cents, currency)}</span>;

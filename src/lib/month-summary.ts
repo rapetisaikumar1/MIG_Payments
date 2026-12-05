@@ -1,5 +1,5 @@
-import type { Currency } from "@prisma/client";
 import type { InstalmentStatus } from "@/lib/instalment-status";
+import { isCurrencyCode, withBaseCurrencies, type CurrencyCode } from "@/lib/currency-order";
 
 /**
  * Summary strip and filters for the "This month" page.
@@ -10,11 +10,11 @@ import type { InstalmentStatus } from "@/lib/instalment-status";
 export type MonthShow = "all" | "received" | "outstanding";
 
 /** null means no filter (every row on the list). */
-export type MonthFilter = { currency: Currency; show: MonthShow } | null;
+export type MonthFilter = { currency: CurrencyCode; show: MonthShow } | null;
 
 /** The fields of a month row these helpers need. */
 export type MonthSummaryRow = {
-  currency: Currency;
+  currency: CurrencyCode;
   amountDueCents: number;
   amountReceivedCents: number;
   outstandingCents: number;
@@ -36,11 +36,14 @@ export type CurrencyTotals = {
   outstandingCount: number;
 };
 
-/** missed = rows with status "MISSED" (overdue), across both currencies. */
-export type MonthSummary = { USD: CurrencyTotals; CAD: CurrencyTotals; missed: number };
+/**
+ * currencies = one entry per code, in withBaseCurrencies order: USD and CAD always (zero when
+ * there are no rows), then any other code present, alphabetically. Never summed across codes.
+ * missed = rows with status "MISSED" (overdue), across every currency (a count, not money).
+ */
+export type MonthSummary = { currencies: (CurrencyTotals & { code: CurrencyCode })[]; missed: number };
 
 const SHOWS: readonly MonthShow[] = ["all", "received", "outstanding"];
-const CURRENCIES: readonly Currency[] = ["USD", "CAD"];
 
 const SHOW_LABELS: Record<MonthShow, string> = {
   all: "Due",
@@ -63,22 +66,27 @@ export function isOutstandingRow(row: MonthSummaryRow): boolean {
 }
 
 export function summarizeMonth(rows: readonly MonthSummaryRow[]): MonthSummary {
-  const summary: MonthSummary = { USD: emptyTotals(), CAD: emptyTotals(), missed: 0 };
+  // Every code present gets its own bucket (in display order); codes are never mixed.
+  const byCode = new Map<CurrencyCode, CurrencyTotals>(
+    withBaseCurrencies(rows.map((row) => row.currency)).map((code) => [code, emptyTotals()]),
+  );
+  let missed = 0;
   for (const row of rows) {
-    const totals = summary[row.currency];
+    const totals = byCode.get(row.currency) ?? emptyTotals();
     totals.dueCents += row.amountDueCents;
     totals.receivedCents += row.amountReceivedCents;
     totals.count += 1;
     if (isReceivedRow(row)) totals.receivedCount += 1;
     if (isOutstandingRow(row)) totals.outstandingCount += 1;
-    if (row.status === "MISSED") summary.missed += 1;
+    if (row.status === "MISSED") missed += 1;
   }
   // Clamp per currency, after summing, so one overpaid row does not hide what others still owe.
-  for (const currency of CURRENCIES) {
-    const totals = summary[currency];
-    totals.leftCents = Math.max(0, totals.dueCents - totals.receivedCents);
-  }
-  return summary;
+  const currencies = [...byCode].map(([code, totals]) => ({
+    code,
+    ...totals,
+    leftCents: Math.max(0, totals.dueCents - totals.receivedCents),
+  }));
+  return { currencies, missed };
 }
 
 export function matchesMonthFilter(row: MonthSummaryRow, filter: MonthFilter): boolean {
@@ -90,12 +98,12 @@ export function matchesMonthFilter(row: MonthSummaryRow, filter: MonthFilter): b
 }
 
 /**
- * Reads ?currency=USD&show=received. The currency must be exactly "USD" or "CAD"
- * (anything else means no filter); a missing or unknown show falls back to "all".
+ * Reads ?currency=USD&show=received. The currency must be exactly three uppercase letters
+ * (e.g. "USD", "INR"; anything else means no filter); a missing or unknown show falls back to "all".
  */
 export function parseMonthFilter(params: { currency?: string; show?: string }): MonthFilter {
-  const currency = CURRENCIES.find((c) => c === params.currency);
-  if (!currency) return null;
+  const currency = params.currency;
+  if (!isCurrencyCode(currency)) return null;
   const show = SHOWS.find((s) => s === params.show) ?? "all";
   return { currency, show };
 }
@@ -110,7 +118,7 @@ export function monthFilterHref(month: string, filter: MonthFilter): string {
   return `/dashboard?${query.toString()}`;
 }
 
-/** "Due · USD", "Received · USD", "Left to pay · CAD". */
+/** "Due · USD", "Received · USD", "Left to pay · CAD", "Due · INR". */
 export function describeMonthFilter(filter: Exclude<MonthFilter, null>): string {
   return `${SHOW_LABELS[filter.show]} · ${filter.currency}`;
 }

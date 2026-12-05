@@ -340,7 +340,7 @@ async function performFullSync(): Promise<SyncResult> {
     await writeSheet(sheets, config.spreadsheetId, "Notes", [
       ["MiG Payments mirror"],
       ["This spreadsheet is written by the app. Edits here are not copied back."],
-      ["Do not add USD and CAD amounts together. Totals must stay per currency."],
+      ["Different currencies are never added together. Totals must stay per currency."],
       ["Last full sync", new Date().toISOString()],
       ["Business date", data.today],
       ["Service account", config.credentials.client_email],

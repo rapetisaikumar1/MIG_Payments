@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Currency, PlanStatus } from "@prisma/client";
+import type { PlanStatus } from "@prisma/client";
 import { toast } from "sonner";
 import { Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,7 @@ export function PlanEditor({
 }: {
   planId: string;
   consultantId: string;
-  currency: Currency;
+  currency: string;
   canDelete: boolean;
   initial: {
     label: string;

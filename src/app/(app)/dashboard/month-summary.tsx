@@ -1,5 +1,4 @@
 import Link from "next/link";
-import type { Currency } from "@prisma/client";
 import { X } from "lucide-react";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
@@ -16,14 +15,12 @@ import {
   type MonthSummary,
 } from "@/lib/month-summary";
 
-const CURRENCIES: readonly Currency[] = ["USD", "CAD"];
-
 // Inline filter links inside a summary cell. Calm: no fill, underline marks hover/selection.
 const linkBase =
   "rounded-sm underline-offset-4 outline-none transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring/40";
 const linkActive = "underline decoration-2";
 
-function isActive(filter: MonthFilter, currency: Currency, show: MonthShow) {
+function isActive(filter: MonthFilter, currency: string, show: MonthShow) {
   return filter !== null && filter.currency === currency && filter.show === show;
 }
 
@@ -34,7 +31,7 @@ function CurrencyCell({
   filter,
 }: {
   month: string;
-  currency: Currency;
+  currency: string;
   totals: CurrencyTotals;
   filter: MonthFilter;
 }) {
@@ -97,7 +94,8 @@ function CurrencyCell({
 }
 
 /**
- * The "This month" summary strip. Each currency cell holds three filter links
+ * The "This month" summary strip: one cell per currency in use (never added together), then
+ * Missed. Each currency cell holds three filter links
  * (Due → all, Received, Left to pay); the link matching the active filter is
  * underlined with aria-current, and its cell gets the primary-soft "selected" fill.
  */
@@ -115,9 +113,9 @@ export function MonthSummaryStrip({
   className?: string;
 }) {
   return (
-    <StatGrid className={className} columns={3}>
-      {CURRENCIES.map((currency) => (
-        <CurrencyCell key={currency} month={month} currency={currency} totals={summary[currency]} filter={filter} />
+    <StatGrid className={className}>
+      {summary.currencies.map((totals) => (
+        <CurrencyCell key={totals.code} month={month} currency={totals.code} totals={totals} filter={filter} />
       ))}
       <StatCard
         label="Missed in this month"

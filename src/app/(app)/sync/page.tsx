@@ -112,7 +112,7 @@ const WRITTEN = [
   ["Payment Plans", "totals and status"],
   ["Instalments", "due dates, amounts, and derived status"],
   ["Payments", "receipts already recorded"],
-  ["Notes", "reminder not to add USD and CAD together"],
+  ["Notes", "reminder not to add different currencies together"],
 ] as const;
 
 function Row({ label, value, muted = false }: { label: React.ReactNode; value: React.ReactNode; muted?: boolean }) {

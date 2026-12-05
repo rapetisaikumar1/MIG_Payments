@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { Currency, PlanStatus, VerificationStatus } from "@prisma/client";
+import type { PlanStatus, VerificationStatus } from "@prisma/client";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ type Row = {
   instalmentId: string;
   consultantId: string;
   consultantName: string;
-  currency: Currency;
+  currency: string;
   planLabel: string;
   planStatus: PlanStatus;
   sequence: number;
@@ -95,8 +95,10 @@ export function QuickUpdateTable({
   // Layout follows the width of the list itself (container query), not the viewport, so the sidebar,
   // a scrollbar, a long file count or a different font can't push the table into overflow:
   //   ≥ 67.5rem  table; each editable row holds two stacked 28px controls per column (~78px rows).
-  //              Its narrowest is ~1076px, just inside a 1366px window with the sidebar open
-  //              (1084px), so the columns stay narrow: don't widen them. Actual payments are a
+  //              Its narrowest is ~1073px (6-digit amounts, "Awaiting verification", 8px padding
+  //              between the middle columns), just inside a 1366px window with the sidebar open
+  //              (1084px), so the columns stay narrow: don't widen them. Left to pay sits just
+  //              before Update. Actual payments are a
   //              short list there (amount, account muted beneath), edited in a popover; Notes is one input.
   //   < 67.5rem  one block per instalment (inputs 4-up from 40rem, 2-up on phones)
   return (
@@ -107,12 +109,12 @@ export function QuickUpdateTable({
           <TableHeader>
             <TableRow>
               <TableHead>Consultant</TableHead>
-              <TableHead className="text-right">Amount due</TableHead>
-              <TableHead className="text-right">Left to pay</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead className="px-2 text-right">Amount due</TableHead>
+              <TableHead className="px-2">Status</TableHead>
               <TableHead className="px-2">Received</TableHead>
               <TableHead className="px-2">Actual payment</TableHead>
               <TableHead className="px-2">Notes</TableHead>
+              <TableHead className="px-2 text-right">Left to pay</TableHead>
               {canRecord ? <TableHead className="pl-2 text-right">Update</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -391,7 +393,7 @@ function QuickRow({
         ) : (
           <>
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-2 @min-[40rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
-              <Input inputMode="decimal" aria-label="Amount received" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" className="tabular" />
+              <Input inputMode="decimal" aria-label="Amount received" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Amount" className="text-right tabular" />
               <Input type="date" aria-label="Date received" value={dateReceived} onChange={(event) => setDateReceived(event.target.value)} className="tabular" />
               <Input aria-label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Notes" maxLength={500} className="col-span-2 @min-[40rem]:col-span-1" />
             </div>
@@ -432,18 +434,11 @@ function QuickRow({
           {planLine}
         </p>
       </TableCell>
-      <TableCell className="w-px text-right">
+      <TableCell className="w-px px-2 text-right">
         <Money cents={row.amountDueCents} currency={row.currency} className="font-medium" />
         <p className="text-xs text-muted-foreground tabular">{formatDisplayDate(row.dueDate)}</p>
       </TableCell>
-      <TableCell className="w-px text-right tabular">
-        {left ? (
-          <Money cents={left.cents} currency={row.currency} className={left.urgent ? "font-medium text-danger" : "text-foreground"} />
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className="w-px">
+      <TableCell className="w-px px-2">
         <div className="flex flex-col items-start gap-1">
           <StatusBadge status={row.status} />
           <VerificationTag row={row} />
@@ -505,6 +500,13 @@ function QuickRow({
             maxLength={500}
             title={notes || undefined}
           />
+        )}
+      </TableCell>
+      <TableCell className="w-px px-2 text-right tabular">
+        {left ? (
+          <Money cents={left.cents} currency={row.currency} className={left.urgent ? "font-medium text-danger" : "text-foreground"} />
+        ) : (
+          <span className="text-muted-foreground">—</span>
         )}
       </TableCell>
       {canRecord ? (

@@ -1,7 +1,8 @@
-import type { Currency } from "@prisma/client";
 import { ValidationError } from "@/lib/errors";
+import type { CurrencyCode } from "@/lib/currency-order";
 
-export function formatMoney(cents: number, currency: Currency): string {
+/** "USD 1,234.50", "INR 50,000.00": any 3-letter code from the Currencies list. */
+export function formatMoney(cents: number, currency: CurrencyCode): string {
   const formatted = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ClosureReason, Currency } from "@prisma/client";
+import type { ClosureReason } from "@prisma/client";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,7 +33,7 @@ export function ClosePlanDialog({
 }: {
   planId: string;
   label: string;
-  currency: Currency;
+  currency: string;
   totalCents: number;
   confirmedCents: number;
   writtenOffCents: number;

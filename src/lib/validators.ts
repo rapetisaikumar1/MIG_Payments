@@ -4,7 +4,15 @@ import { z } from "zod";
 // Content-Security-Policy forbids eval, so skip the probe instead of logging a CSP error.
 z.config({ jitless: true });
 
-export const currencySchema = z.enum(["USD", "CAD"]);
+export const CONSULTANT_CURRENCY_MESSAGE = "Choose a currency from the list";
+
+// A consultant's contract currency: a code from the managed Currencies list, trimmed and
+// uppercased. Whether the code is allowed (active, or unchanged on edit) is checked by the service.
+export const currencySchema = z
+  .string({ error: CONSULTANT_CURRENCY_MESSAGE })
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, CONSULTANT_CURRENCY_MESSAGE);
 
 export const consultantSchema = z.object({
   // Phone and email are no longer collected; z.object strips them if an old client still sends them.

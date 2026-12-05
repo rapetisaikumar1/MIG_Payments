@@ -6,10 +6,12 @@ import { paymentCurrencyCreateSchema, paymentCurrencyUpdateSchema } from "@/lib/
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 
-// The currencies offered for actual payment entries (reference-only data). Separate from the
-// "Currency" enum used by consultants and plans. "ActualPayment"."currency" is plain text
-// holding the code an entry was saved with, so turning a currency off never changes past
-// entries, and usage is counted by exact code. A currency's code never changes.
+// The currencies offered for actual payment entries (reference-only data), for account
+// currencies and for a consultant's contract currency (which its plans inherit).
+// "ActualPayment"."currency" (like "Consultant"."currency" and "PaymentPlan"."currency") is
+// plain text holding the code it was saved with, so turning a currency off never changes past
+// entries, consultants or plans, and usage is counted by exact code (actual payment entries
+// only). A currency's code never changes.
 
 export type CurrencyOption = { code: string; name: string };
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Currency, VerificationStatus } from "@prisma/client";
+import type { VerificationStatus } from "@prisma/client";
 import { toast } from "sonner";
 import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ export function PaymentDialog({
   currencies,
   instalment,
 }: {
-  currency: Currency;
+  currency: string;
   consultantName: string;
   today: string;
   /** Active account (payment method) names, in display order (for the actual payment entries). */

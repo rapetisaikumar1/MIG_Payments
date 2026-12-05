@@ -1,12 +1,21 @@
-import type { Currency } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertCan } from "@/lib/permissions";
 import type { SessionUser } from "@/lib/session";
-import { consultantSchema } from "@/lib/validators";
+import { CONSULTANT_CURRENCY_MESSAGE, consultantSchema } from "@/lib/validators";
 import { writeAudit } from "@/lib/audit";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { afterWrite } from "@/lib/google/sync";
 import { toConsultantView } from "@/lib/serialize";
+import { activeCurrencyCodes } from "@/lib/services/currencies";
+
+/**
+ * A consultant's contract currency must be an active currency from the Currencies list. On
+ * edit an unchanged code is always accepted, even if that currency has since been turned off.
+ */
+async function assertContractCurrency(code: string, unchangedFrom?: string) {
+  if (code === unchangedFrom) return;
+  if (!(await activeCurrencyCodes()).has(code)) throw new ValidationError(CONSULTANT_CURRENCY_MESSAGE);
+}
 
 function emptyToNull(value: string | undefined) {
   const trimmed = value?.trim();
@@ -16,6 +25,7 @@ function emptyToNull(value: string | undefined) {
 export async function createConsultant(actor: SessionUser, input: unknown) {
   assertCan(actor, "consultant:create");
   const data = consultantSchema.parse(input);
+  await assertContractCurrency(data.currency);
   const created = await prisma.$transaction(async (tx) => {
     const created = await tx.consultant.create({
       data: {
@@ -53,12 +63,13 @@ export async function updateConsultant(actor: SessionUser, id: string, input: un
   if (existing.currency !== data.currency && existing._count.plans > 0) {
     throw new ValidationError("Currency stays fixed once a payment plan exists.");
   }
+  await assertContractCurrency(data.currency, existing.currency);
   const updated = await prisma.$transaction(async (tx) => {
     const updated = await tx.consultant.update({
       where: { id },
       data: {
         name: data.name,
-        currency: data.currency as Currency,
+        currency: data.currency,
         notes: emptyToNull(data.notes),
       },
     });

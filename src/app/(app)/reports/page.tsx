@@ -29,7 +29,7 @@ const VIEWS: readonly { id: View; label: string; href: string; description: stri
     id: "received",
     label: "Received",
     href: "/reports?view=received",
-    description: "Money received from consultants. USD and CAD are totaled separately.",
+    description: "Money received from consultants. Each currency is totaled separately.",
   },
   {
     id: "missed",
